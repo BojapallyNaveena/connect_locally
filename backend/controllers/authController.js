@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { User } from '../models/index.js';
+import { getJwtSecret } from '../config/jwt.js';
 import { generateEmbedding, userToEmbedText } from '../rag/embeddings.js';
 import { addItem } from '../rag/vectorStore.js';
 
@@ -57,7 +58,7 @@ export const register = async (req, res) => {
     // Create token
     const token = jwt.sign(
       { id: newUser.id, role: newUser.role },
-      process.env.JWT_SECRET || 'secret123',
+      getJwtSecret(),
       { expiresIn: '7d' }
     );
 
@@ -100,7 +101,7 @@ export const login = async (req, res) => {
     // Create token
     const token = jwt.sign(
       { id: user.id, role: user.role },
-      process.env.JWT_SECRET || 'secret123',
+      getJwtSecret(),
       { expiresIn: '7d' }
     );
 

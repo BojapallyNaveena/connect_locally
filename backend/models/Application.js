@@ -28,7 +28,7 @@ const Application = sequelize.define('Application', {
     allowNull: true
   },
   deliveryFile: {
-    type: DataTypes.TEXT('long'), // For storing base64 image/file
+    type: DataTypes.TEXT, // For storing base64 image/file
     allowNull: true
   }
 }, {

@@ -63,7 +63,7 @@ const User = sequelize.define('User', {
     defaultValue: true
   },
   profileImage: {
-    type: DataTypes.TEXT('long'),
+    type: DataTypes.TEXT,
     allowNull: true
   },
   bio: {

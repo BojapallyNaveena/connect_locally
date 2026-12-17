@@ -68,6 +68,12 @@ export const getNearbyJobs = async (req, res) => {
       return res.status(400).json({ message: 'Longitude and latitude are required' });
     }
 
+    const parsedLat = parseFloat(lat);
+    const parsedLng = parseFloat(lng);
+    if (Number.isNaN(parsedLat) || Number.isNaN(parsedLng)) {
+      return res.status(400).json({ message: 'Valid latitude and longitude are required' });
+    }
+
     const filters = { status: 'Open' };
     if (req.query.category) filters.category = req.query.category;
 
@@ -75,9 +81,9 @@ export const getNearbyJobs = async (req, res) => {
       where: [
         filters,
         sequelize.where(
-          sequelize.literal(`(6371 * acos(cos(radians(${lat})) * cos(radians(lat)) * cos(radians(lng) - radians(${lng})) + sin(radians(${lat})) * sin(radians(lat))))`),
+          sequelize.literal(`(6371 * acos(LEAST(1.0, GREATEST(-1.0, cos(radians(${parsedLat})) * cos(radians(lat)) * cos(radians(lng) - radians(${parsedLng})) + sin(radians(${parsedLat})) * sin(radians(lat))))))`),
           '<=',
-          parseInt(maxDistance) / 1000
+          parseInt(maxDistance, 10) / 1000
         )
       ],
       include: [

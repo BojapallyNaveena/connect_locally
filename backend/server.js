@@ -52,6 +52,46 @@ import applicationRoutes from './routes/applications.js';
 import ragRoutes from './routes/rag.js';
 import './models/index.js';
 
+let dbReadyPromise = null;
+
+export const ensureDbReady = async () => {
+  if (!dbReadyPromise) {
+    dbReadyPromise = (async () => {
+      await sequelize.authenticate();
+      const useAlter = !process.env.VERCEL && sequelize.getDialect() === 'mysql';
+      await sequelize.sync(useAlter ? { alter: true } : {});
+      console.log(`Database connected and synced (${sequelize.getDialect()})`);
+    })().catch((err) => {
+      dbReadyPromise = null;
+      throw err;
+    });
+  }
+  return dbReadyPromise;
+};
+
+app.get('/api/health', async (req, res) => {
+  try {
+    await ensureDbReady();
+    res.status(200).json({ ok: true, dialect: sequelize.getDialect() });
+  } catch (err) {
+    res.status(500).json({ ok: false, dialect: sequelize.getDialect(), error: err.message });
+  }
+});
+
+// Ensure DB is connected and synced before handling API requests (important for Vercel cold starts)
+app.use('/api', async (req, res, next) => {
+  try {
+    await ensureDbReady();
+    next();
+  } catch (err) {
+    console.error('Database connection error:', err);
+    res.status(500).json({
+      message: 'Database connection failed',
+      error: err.message
+    });
+  }
+});
+
 // Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/jobs', jobRoutes);
@@ -62,19 +102,20 @@ app.use('/api/applications', applicationRoutes);
 app.use('/api/rag', ragRoutes);
 
 app.get('/', (req, res) => {
-  res.send('HyperLocal Connect API is running with MySQL...');
+  res.send(`HyperLocal Connect API is running with ${sequelize.getDialect()}...`);
 });
 
-// Sync database and start server
-sequelize.sync({ alter: true }) // Automatically updates database schema
-  .then(() => {
-    console.log('MySQL Database connected and synced');
-    server.listen(PORT, () => {
-      console.log(`Server is running on port ${PORT}`);
+// Only start the HTTP/Socket.io listener outside Vercel's serverless runtime
+if (!process.env.VERCEL) {
+  ensureDbReady()
+    .then(() => {
+      server.listen(PORT, () => {
+        console.log(`Server is running on port ${PORT}`);
+      });
+    })
+    .catch((err) => {
+      console.error('MySQL connection error:', err);
     });
-  })
-  .catch((err) => {
-    console.error('MySQL connection error:', err);
-  });
+}
 
 export default app;

@@ -6,6 +6,8 @@ import { Job, User } from '../models/index.js';
 const getGenAI = () =>
   process.env.GEMINI_API_KEY ? new GoogleGenerativeAI(process.env.GEMINI_API_KEY) : null;
 
+const MODELS_TO_TRY = ['gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-3.5-flash'];
+
 const STOP_WORDS = new Set([
   'a', 'an', 'the', 'in', 'on', 'at', 'for', 'to', 'of', 'and', 'or', 'is', 'are',
   'find', 'search', 'show', 'me', 'my', 'near', 'nearby', 'this', 'week', 'today',
@@ -203,7 +205,6 @@ export const queryRAG = async (userQuery) => {
 The user said: "${userQuery}"
 Provide a warm, polite, and brief response (e.g., greeting them back, saying "my pleasure!" / "you're welcome!", explaining how you can help them find local jobs or hire workers). Do not list or reference any jobs or database results.`;
 
-    const MODELS_TO_TRY = ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-pro'];
     let answer = '';
     const genAI = getGenAI();
 
@@ -323,7 +324,6 @@ Please provide:
 5. Any alternatives if available
 6. A helpful next step (like "Click Apply Now on the Jobs page" or "Contact this user")`;
 
-  const MODELS_TO_TRY = ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-pro'];
   let answer = '';
   let lastError = null;
   const genAI = getGenAI();

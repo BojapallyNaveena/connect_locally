@@ -84,6 +84,17 @@ const classifyOtpError = (err) => {
   };
 };
 
+const getRedirectUrl = (req) => {
+  const origin = req.headers.origin;
+  if (origin && /^https?:\/\/(localhost|127\.0\.0\.1|[\w.-]+\.vercel\.app)(:\d+)?$/i.test(origin)) {
+    return `${origin}/login`;
+  }
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}/login`;
+  }
+  return 'http://localhost:5173/login';
+};
+
 export const register = async (req, res) => {
   try {
     const { name, password, role, skills, location } = req.body;
@@ -122,7 +133,10 @@ export const register = async (req, res) => {
 
       const { error: resendErr } = await supabaseClient.auth.resend({
         type: 'signup',
-        email
+        email,
+        options: {
+          emailRedirectTo: getRedirectUrl(req)
+        }
       });
 
       if (resendErr) {
@@ -134,6 +148,7 @@ export const register = async (req, res) => {
         email,
         password,
         options: {
+          emailRedirectTo: getRedirectUrl(req),
           data: {
             name: name.trim(),
             role: safeRole
@@ -150,7 +165,10 @@ export const register = async (req, res) => {
       if (Array.isArray(authData?.user?.identities) && authData.user.identities.length === 0) {
         const { error: resendErr } = await supabaseClient.auth.resend({
           type: 'signup',
-          email
+          email,
+          options: {
+            emailRedirectTo: getRedirectUrl(req)
+          }
         });
         if (resendErr) {
           const mapped = classifyOtpError(resendErr);
@@ -278,7 +296,10 @@ export const resendVerificationOtp = async (req, res) => {
 
     const { error } = await supabaseClient.auth.resend({
       type: 'signup',
-      email
+      email,
+      options: {
+        emailRedirectTo: getRedirectUrl(req)
+      }
     });
 
     if (error) {

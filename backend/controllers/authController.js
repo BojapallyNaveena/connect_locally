@@ -1,9 +1,7 @@
-import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { User } from '../models/index.js';
 import { getJwtSecret } from '../config/jwt.js';
-import { supabase } from '../config/supabase.js';
 import { generateEmbedding, userToEmbedText } from '../rag/embeddings.js';
 import { addItem } from '../rag/vectorStore.js';
 
@@ -46,7 +44,15 @@ const formatAuthUser = (user) => ({
 
 export const register = async (req, res) => {
   try {
-    const { name, email, password, role, skills, location } = req.body;
+    const { name, password, role, skills, location } = req.body;
+    const email = req.body.email?.trim().toLowerCase();
+
+    if (!name?.trim() || !email || !password) {
+      return res.status(400).json({ message: 'Name, email, and password are required' });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({ message: 'Password must be at least 6 characters' });
+    }
 
     // Check if user exists
     const existingUser = await User.findOne({ where: { email } });
@@ -58,12 +64,14 @@ export const register = async (req, res) => {
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
 
+    const safeRole = ALLOWED_ROLES.has(role) ? role : 'worker';
+
     // Create user
     const newUser = await User.create({
-      name,
+      name: name.trim(),
       email,
       password: hashedPassword,
-      role,
+      role: safeRole,
       skills: skills || [],
       lat: location?.coordinates?.[1] || null,
       lng: location?.coordinates?.[0] || null
@@ -82,8 +90,12 @@ export const register = async (req, res) => {
     });
   } catch (error) {
     console.error('Registration error detailed:', error);
-    res.status(500).json({ 
-      message: 'Server error during registration',
+    const isValidation =
+      error.name === 'SequelizeValidationError' || error.name === 'SequelizeUniqueConstraintError';
+    res.status(isValidation ? 400 : 500).json({ 
+      message: isValidation
+        ? error.errors?.[0]?.message || 'Invalid registration data'
+        : 'Server error during registration',
       error: error.message,
       stack: process.env.NODE_ENV === 'development' ? error.stack : undefined
     });
@@ -92,7 +104,12 @@ export const register = async (req, res) => {
 
 export const login = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const email = req.body.email?.trim().toLowerCase();
+    const { password } = req.body;
+
+    if (!email || !password) {
+      return res.status(400).json({ message: 'Email and password are required' });
+    }
 
     // Check user
     const user = await User.findOne({ where: { email } });
@@ -120,78 +137,6 @@ export const login = async (req, res) => {
       message: 'Server error during login',
       error: error.message,
       stack: process.env.NODE_ENV === 'development' ? error.stack : undefined
-    });
-  }
-};
-
-export const googleAuth = async (req, res) => {
-  try {
-    const { accessToken, role } = req.body;
-    if (!accessToken) {
-      return res.status(400).json({ message: 'Google access token is required' });
-    }
-    if (!supabase) {
-      return res.status(500).json({ message: 'Supabase client is not configured on the server' });
-    }
-
-    const { data, error } = await supabase.auth.getUser(accessToken);
-    if (error || !data?.user?.email) {
-      return res.status(401).json({
-        message: 'Invalid or expired Google session',
-        error: error?.message
-      });
-    }
-
-    const supaUser = data.user;
-    const email = supaUser.email.toLowerCase();
-    const displayName =
-      supaUser.user_metadata?.full_name ||
-      supaUser.user_metadata?.name ||
-      email.split('@')[0];
-    const avatarUrl =
-      supaUser.user_metadata?.avatar_url ||
-      supaUser.user_metadata?.picture ||
-      null;
-    const safeRole = ALLOWED_ROLES.has(role) ? role : 'worker';
-
-    let user = await User.findOne({ where: { email } });
-
-    if (!user) {
-      const randomSecret = crypto.randomBytes(32).toString('hex');
-      const salt = await bcrypt.genSalt(10);
-      const hashedPassword = await bcrypt.hash(randomSecret, salt);
-
-      user = await User.create({
-        name: displayName,
-        email,
-        password: hashedPassword,
-        role: safeRole,
-        skills: [],
-        profileImage: avatarUrl,
-        isEmailVerified: true
-      });
-
-      await indexUserForRag(user);
-    } else if (!user.isEmailVerified || (!user.profileImage && avatarUrl)) {
-      user.isEmailVerified = true;
-      if (!user.profileImage && avatarUrl) {
-        user.profileImage = avatarUrl;
-      }
-      await user.save();
-    }
-
-    const token = signUserToken(user);
-
-    return res.status(200).json({
-      message: 'Google authentication successful',
-      token,
-      user: formatAuthUser(user)
-    });
-  } catch (error) {
-    console.error('Google auth error:', error);
-    return res.status(500).json({
-      message: 'Server error during Google sign-in',
-      error: error.message
     });
   }
 };

@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom';
 import { MapPin, Mail, Lock, ArrowRight } from 'lucide-react';
 import axios from 'axios';
 import API_URL from '../utils/api';
-import GoogleAuthButton from '../components/GoogleAuthButton';
 
 export default function Login() {
   const [formData, setFormData] = useState({
@@ -122,8 +121,6 @@ export default function Login() {
             </button>
           </div>
         </form>
-
-        <GoogleAuthButton role="worker" onError={setError} />
 
         <div className="text-center mt-6">
           <p className="text-sm text-slate-600">

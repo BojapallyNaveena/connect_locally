@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Building, Mail, Lock, User, ArrowRight, ArrowLeft, Sparkles, Users } from 'lucide-react';
 import axios from 'axios';
 import API_URL from '../utils/api';
-import GoogleAuthButton from '../components/GoogleAuthButton';
 
 export default function HireHelp() {
   const [isLogin, setIsLogin] = useState(true);
@@ -224,13 +223,11 @@ export default function HireHelp() {
               </button>
             </form>
 
-            <GoogleAuthButton role="employer" redirectTo="/post-job" onError={setError} />
-
             <div className="mt-6 text-center">
               <p className="text-slate-600">
                 {isLogin ? "Don't have an account? " : "Already have an account? "}
                 <button
-                  onClick={() => setIsLogin(!isLogin)}
+                  onClick={() => { setIsLogin(!isLogin); setError(''); }}
                   className="text-fuchsia-600 hover:text-fuchsia-700 font-semibold"
                 >
                   {isLogin ? 'Sign up here' : 'Sign in here'}

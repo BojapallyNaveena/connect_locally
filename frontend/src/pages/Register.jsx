@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom';
 import { MapPin, Mail, Lock, User, Briefcase, Building, ArrowRight } from 'lucide-react';
 import axios from 'axios';
 import API_URL from '../utils/api';
-import GoogleAuthButton from '../components/GoogleAuthButton';
 
 export default function Register() {
   const [role, setRole] = useState('worker'); // student, worker, employer, ngo
@@ -168,8 +167,6 @@ export default function Register() {
             </button>
           </div>
         </form>
-
-        <GoogleAuthButton role={role} redirectTo="/dashboard" onError={setError} />
 
         <div className="text-center mt-6">
           <p className="text-sm text-slate-600">

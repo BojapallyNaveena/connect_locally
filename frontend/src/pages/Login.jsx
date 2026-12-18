@@ -28,8 +28,8 @@ export default function Login() {
       const res = await axios.post(`${API_URL}/api/auth/login`, formData);
       localStorage.setItem('token', res.data.token);
       const role = res.data.user.role;
-      if (role === 'employer') {
-        navigate('/post-job');
+      if (role === 'employer' || role === 'ngo') {
+        navigate('/dashboard');
       } else {
         navigate('/jobs');
       }

@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { MapPin, Mail, Lock, User, Briefcase, Building, ArrowRight } from 'lucide-react';
 import axios from 'axios';
 import API_URL from '../utils/api';
 import { extractAuthError } from '../utils/authError';
 
 export default function Register() {
-  const [role, setRole] = useState('worker'); // student, worker, employer, ngo
+  const [searchParams] = useSearchParams();
+  const initialRole = searchParams.get('role') === 'employer' ? 'employer' : 'worker';
+  const [role, setRole] = useState(initialRole); // student, worker, employer, ngo
   const [formData, setFormData] = useState({
     name: '',
     email: '',

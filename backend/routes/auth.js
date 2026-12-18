@@ -6,6 +6,7 @@ import {
   resendVerificationOtp,
   getProfile,
   updateProfile,
+  switchRole,
   getPublicProfile,
   sendOTP,
   verifyOTP
@@ -24,6 +25,7 @@ router.post('/resend-verification-otp', resendVerificationOtp);
 router.get('/profile', protect, getProfile);
 router.get('/profile/:id', protect, getPublicProfile);
 router.put('/profile', protect, updateProfile);
+router.patch('/role', protect, switchRole);
 router.post('/send-otp', protect, sendOTP);
 router.post('/verify-otp', protect, verifyOTP);
 

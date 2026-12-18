@@ -3,6 +3,7 @@ import { indexSize } from '../rag/vectorStore.js';
 import { generateEmbedding, jobToEmbedText, userToEmbedText } from '../rag/embeddings.js';
 import { batchUpsert } from '../rag/vectorStore.js';
 import { Job, User } from '../models/index.js';
+import { dispatchN8nEvent } from '../services/n8nService.js';
 
 /**
  * POST /api/rag/chat
@@ -10,13 +11,33 @@ import { Job, User } from '../models/index.js';
  */
 export const ragChat = async (req, res) => {
   try {
-    const { query } = req.body;
+    const { query, triggerAutomation, automationEmail } = req.body;
 
     if (!query || !query.trim()) {
       return res.status(400).json({ message: 'Query is required' });
     }
 
     const result = await queryRAG(query.trim());
+
+    if (triggerAutomation === true) {
+      const normalizedQuery = query.trim().toLowerCase().slice(0, 80);
+      await dispatchN8nEvent({
+        eventType: 'rag.automation',
+        idempotencyKey: `rag.automation:${Date.now()}:${normalizedQuery}`,
+        entityId: String(Date.now()),
+        recipientEmail: automationEmail || process.env.ADMIN_ALERT_EMAIL || null,
+        payload: {
+          query: query.trim(),
+          intent: result.intent,
+          provider: result.provider,
+          mode: result.mode,
+          answerSummary: String(result.answer || '').slice(0, 400),
+          matchCount: Array.isArray(result.sources) ? result.sources.length : 0,
+          sources: result.sources || []
+        }
+      }).catch((err) => console.error('[n8n] rag.automation dispatch error:', err.message));
+    }
+
     res.status(200).json(result);
 
   } catch (error) {

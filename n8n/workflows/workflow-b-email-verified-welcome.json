@@ -1,0 +1,108 @@
+{
+  "name": "Connect Locally - Workflow B: Email Verified Welcome & Admin Alert",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "connect-locally-user-verified",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-user-verified",
+      "name": "Webhook (User Verified)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "fromEmail": "Connect Locally <onboarding@resend.dev>",
+        "toEmail": "={{ $json.body.data.email }}",
+        "subject": "Welcome to Connect Locally!",
+        "html": "={{ '<h2>Welcome, ' + ($json.body.data.name || 'Member') + '!</h2><p>Your email is now verified and your <strong>' + ($json.body.data.role || 'worker') + '</strong> account is active.</p><p><a href=\"' + ($env.APP_BASE_URL || 'https://connectlocally.vercel.app') + '/dashboard\">Open Your Dashboard</a></p>' }}"
+      },
+      "id": "send-welcome-email",
+      "name": "Send Welcome Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [480, 220],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.body.data.adminAlertEmail || $env.ADMIN_ALERT_EMAIL || '' }}",
+              "operation": "isNotEmpty"
+            }
+          ]
+        }
+      },
+      "id": "if-admin-alert",
+      "name": "Admin Alert Configured?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [480, 420]
+    },
+    {
+      "parameters": {
+        "fromEmail": "Connect Locally Alerts <onboarding@resend.dev>",
+        "toEmail": "={{ $('Webhook (User Verified)').item.json.body.data.adminAlertEmail || $env.ADMIN_ALERT_EMAIL }}",
+        "subject": "={{ 'New Verified ' + ($('Webhook (User Verified)').item.json.body.data.role || 'user') + ': ' + ($('Webhook (User Verified)').item.json.body.data.name || '') }}",
+        "html": "={{ '<p>User verified email: <strong>' + $('Webhook (User Verified)').item.json.body.data.email + '</strong> (Role: ' + $('Webhook (User Verified)').item.json.body.data.role + ')</p>' }}"
+      },
+      "id": "send-admin-alert",
+      "name": "Notify Admin",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [740, 420],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.APP_BASE_URL || 'https://connectlocally.vercel.app') + '/api/n8n/audit-callback' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-n8n-webhook-secret",
+              "value": "={{ $env.N8N_WEBHOOK_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { idempotencyKey: $('Webhook (User Verified)').item.json.body.idempotencyKey, eventType: 'user.verified', recipientEmail: $('Webhook (User Verified)').item.json.body.data.email, status: 'sent', metadata: { welcomeEmailSent: true } } }}"
+      },
+      "id": "audit-callback-b",
+      "name": "Record Welcome Audit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [980, 220]
+    }
+  ],
+  "connections": {
+    "Webhook (User Verified)": {
+      "main": [
+        [
+          { "node": "Send Welcome Email", "type": "main", "index": 0 },
+          { "node": "Admin Alert Configured?", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Send Welcome Email": {
+      "main": [[{ "node": "Record Welcome Audit", "type": "main", "index": 0 }]]
+    },
+    "Admin Alert Configured?": {
+      "main": [[{ "node": "Notify Admin", "type": "main", "index": 0 }], []]
+    }
+  },
+  "settings": { "executionOrder": "v1" }
+}

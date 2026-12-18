@@ -1,0 +1,98 @@
+{
+  "name": "Connect Locally - Workflow A: New User Registration",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "connect-locally-user-registered",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-user-registered",
+      "name": "Webhook (User Registered)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.body.data.role }}",
+              "operation": "equals",
+              "value2": "employer"
+            }
+          ]
+        }
+      },
+      "id": "if-employer-role",
+      "name": "Is Employer Registration?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || {};\nconst data = body.data || {};\nreturn [{\n  json: {\n    idempotencyKey: body.idempotencyKey,\n    eventType: body.eventType || 'user.registered',\n    recipientEmail: data.email,\n    status: 'sent',\n    metadata: {\n      role: data.role,\n      stage: 'otp_pending_employer',\n      userId: data.userId\n    }\n  }\n}];"
+      },
+      "id": "prep-employer-audit",
+      "name": "Prepare Employer Audit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || {};\nconst data = body.data || {};\nreturn [{\n  json: {\n    idempotencyKey: body.idempotencyKey,\n    eventType: body.eventType || 'user.registered',\n    recipientEmail: data.email,\n    status: 'sent',\n    metadata: {\n      role: data.role,\n      stage: 'otp_pending_worker',\n      userId: data.userId\n    }\n  }\n}];"
+      },
+      "id": "prep-worker-audit",
+      "name": "Prepare Worker Audit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.APP_BASE_URL || 'https://connectlocally.vercel.app') + '/api/n8n/audit-callback' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-n8n-webhook-secret",
+              "value": "={{ $env.N8N_WEBHOOK_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}"
+      },
+      "id": "audit-callback-a",
+      "name": "Record Registration Audit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [980, 300]
+    }
+  ],
+  "connections": {
+    "Webhook (User Registered)": {
+      "main": [[{ "node": "Is Employer Registration?", "type": "main", "index": 0 }]]
+    },
+    "Is Employer Registration?": {
+      "main": [
+        [{ "node": "Prepare Employer Audit", "type": "main", "index": 0 }],
+        [{ "node": "Prepare Worker Audit", "type": "main", "index": 0 }]
+      ]
+    },
+    "Prepare Employer Audit": {
+      "main": [[{ "node": "Record Registration Audit", "type": "main", "index": 0 }]]
+    },
+    "Prepare Worker Audit": {
+      "main": [[{ "node": "Record Registration Audit", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" }
+}

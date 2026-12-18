@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { 
   LayoutDashboard, MapPin, Users, Briefcase, ShoppingBag, MessageSquare, 
   Sparkles, Calendar, Gift, LogOut, Bell, Settings, Star, PlusCircle, 
-  IndianRupee, ChevronRight, Search, Sun, Moon, ShieldAlert, BarChart3, TrendingUp, AlertTriangle, Menu, X, User
+  IndianRupee, ChevronRight, Search, Sun, Moon, ShieldAlert, BarChart3, TrendingUp, AlertTriangle, Menu, X, User, RefreshCw
 } from 'lucide-react';
 import axios from 'axios';
 import API_URL from '../utils/api';
@@ -13,19 +13,21 @@ const CATEGORY_ICONS = { Delivery: '🛵', 'Event Support': '🎪', 'Poster Desi
 
 export default function Dashboard() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [applications, setApplications] = useState([]);
   const [postedJobs, setPostedJobs] = useState([]);
   const [paymentHistory, setPaymentHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState(null);
   const [activeNav, setActiveNav] = useState(0);
+  const [roleSwitching, setRoleSwitching] = useState(false);
   const [darkMode, setDarkMode] = useState(localStorage.getItem('theme') === 'dark');
   const [lang, setLang] = useState(localStorage.getItem('lang') || 'en');
   const [showMobileMenu, setShowMobileMenu] = useState(false);
 
   const t = translations[lang];
 
-  const isEmployer = user?.role === 'employer';
+  const isEmployer = user?.role === 'employer' || user?.role === 'ngo';
 
   const NAV_ITEMS = isEmployer ? [
     { icon: LayoutDashboard, label: 'Dashboard', sub: 'Overview', path: '/dashboard' },
@@ -65,19 +67,24 @@ export default function Dashboard() {
   }, [darkMode]);
 
   useEffect(() => {
-    if (!token) { navigate('/login-worker'); return; }
+    const activeToken = localStorage.getItem('token');
+    if (!activeToken) { navigate('/login-worker'); return; }
+    const requestedTab = searchParams.get('tab');
+    if (requestedTab === 'status') setActiveNav(3);
+    else if (requestedTab === 'post-job') setActiveNav(1);
     fetchData();
   }, []);
 
-  async function fetchData() {
+  async function fetchData(overrideToken) {
+    const activeToken = overrideToken || localStorage.getItem('token');
     try {
       const [profileRes, appsRes, jobsRes, payRes] = await Promise.all([
-        axios.get(`${API_URL}/api/auth/profile`, { headers: { Authorization: `Bearer ${token}` } }),
-        axios.get(`${API_URL}/api/applications/me`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => ({ data: [] })),
-        axios.get(`${API_URL}/api/jobs?status=Open`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => ({ data: [] })),
-        axios.get(`${API_URL}/api/payments/history`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => ({ data: [] })),
+        axios.get(`${API_URL}/api/auth/profile`, { headers: { Authorization: `Bearer ${activeToken}` } }),
+        axios.get(`${API_URL}/api/applications/me`, { headers: { Authorization: `Bearer ${activeToken}` } }).catch(() => ({ data: [] })),
+        axios.get(`${API_URL}/api/jobs?status=Open`, { headers: { Authorization: `Bearer ${activeToken}` } }).catch(() => ({ data: [] })),
+        axios.get(`${API_URL}/api/payments/history`, { headers: { Authorization: `Bearer ${activeToken}` } }).catch(() => ({ data: [] })),
       ]);
-      const jobsResAll = await axios.get(`${API_URL}/api/jobs?postedBy=${profileRes.data.id}`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => ({ data: [] }));
+      const jobsResAll = await axios.get(`${API_URL}/api/jobs?postedBy=${profileRes.data.id}&status=all`, { headers: { Authorization: `Bearer ${activeToken}` } }).catch(() => ({ data: [] }));
       
       setUser(profileRes.data);
       setApplications(appsRes.data);
@@ -90,6 +97,26 @@ export default function Dashboard() {
     }
   };
 
+  const handleSwitchRole = async () => {
+    const nextRole = isEmployer ? 'worker' : 'employer';
+    const activeToken = localStorage.getItem('token');
+    setRoleSwitching(true);
+    try {
+      const res = await axios.patch(
+        `${API_URL}/api/auth/role`,
+        { role: nextRole },
+        { headers: { Authorization: `Bearer ${activeToken}` } }
+      );
+      localStorage.setItem('token', res.data.token);
+      setActiveNav(0);
+      await fetchData(res.data.token);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to switch role');
+    } finally {
+      setRoleSwitching(false);
+    }
+  };
+
   const handleLogout = () => {
     localStorage.removeItem('token');
     window.location.href = '/';
@@ -98,6 +125,7 @@ export default function Dashboard() {
   const handlePostJob = async (e) => {
     e.preventDefault();
     setPostJobLoading(true);
+    const activeToken = localStorage.getItem('token');
     try {
       const payload = {
         title: postJobData.title,
@@ -109,12 +137,12 @@ export default function Dashboard() {
         location: { coordinates: [parseFloat(postJobData.lng), parseFloat(postJobData.lat)] }
       };
       await axios.post(`${API_URL}/api/jobs`, payload, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${activeToken}` }
       });
       alert('Job posted successfully!');
       setPostJobData({ title: '', description: '', category: 'Delivery', paymentAmount: '', paymentMode: 'Cash', urgency: 'Medium', address: '', lat: '17.3850', lng: '78.4867' });
-      setActiveNav(0);
-      fetchData();
+      await fetchData(activeToken);
+      setActiveNav(3);
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to post job');
     } finally {
@@ -126,14 +154,15 @@ export default function Dashboard() {
   const pendingCount = applications.filter(a => a.status === 'Pending').length;
 
   const handleHire = async (appId, status) => {
+    const activeToken = localStorage.getItem('token');
     try {
       await axios.put(`${API_URL}/api/applications/status-update`, { applicationId: appId, status: status }, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${activeToken}` }
       });
       alert(`Worker ${status === 'Approved' ? 'Approved' : 'Rejected'} Successfully!`);
-      fetchData();
+      await fetchData(activeToken);
     } catch (err) {
-      alert("Failed to update status");
+      alert(err.response?.data?.message || "Failed to update status");
     }
   };
 
@@ -196,7 +225,17 @@ export default function Dashboard() {
             </div>
           </div>
           
-          <div className="flex items-center gap-3 lg:gap-6">
+          <div className="flex items-center gap-3 lg:gap-4">
+            <button
+              type="button"
+              disabled={roleSwitching}
+              onClick={handleSwitchRole}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold uppercase tracking-wider border border-violet-500/30 text-violet-600 dark:text-violet-300 bg-violet-50 dark:bg-violet-500/10 hover:bg-violet-600 hover:text-white transition-all disabled:opacity-50"
+              title={isEmployer ? 'Switch to Worker View' : 'Switch to Employer Mode to post jobs and accept requests'}
+            >
+              <RefreshCw size={13} className={roleSwitching ? 'animate-spin' : ''} />
+              {roleSwitching ? 'Switching...' : isEmployer ? 'Switch to Worker' : 'Switch to Employer'}
+            </button>
             <div className="hidden sm:flex items-center gap-2 px-4 py-2 bg-slate-50 dark:bg-white/5 rounded-2xl border border-slate-100 dark:border-white/5">
               <MapPin size={14} className="text-violet-500" />
               <span className="text-[10px] font-black text-slate-500 dark:text-slate-300 uppercase tracking-tighter">Hyderabad, TS</span>
@@ -222,17 +261,30 @@ export default function Dashboard() {
 
                 {/* Action Grid */}
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4 lg:gap-6">
-                  {[
-                    { icon: <MapPin size={24}/>, title: 'Explore', desc: 'Find help', color: 'bg-blue-500', path: '/jobs' },
-                    { icon: <PlusCircle size={24}/>, title: 'Post Job', desc: 'Hire help', color: 'bg-violet-600', path: '/post-job' },
-                    { icon: <Users size={24}/>, title: 'Workers', desc: 'Top talent', color: 'bg-emerald-500', path: '/jobs' },
+                  {(isEmployer ? [
+                    { icon: <PlusCircle size={24}/>, title: 'Post Job', desc: 'Hire local help', color: 'bg-violet-600', navIndex: 1 },
+                    { icon: <BarChart3 size={24}/>, title: 'Job Requests', desc: 'Accept / Reject', color: 'bg-emerald-500', navIndex: 3 },
+                    { icon: <MessageSquare size={24}/>, title: 'Messages', desc: 'Chat applicants', color: 'bg-blue-500', path: '/chat' },
                     { icon: <ShieldAlert size={24}/>, title: 'Emergency', desc: 'Quick help', color: 'bg-red-500', path: '/emergency' },
-                  ].map((card, i) => (
-                    <Link key={i} to={card.path} className="group bg-white dark:bg-white/5 p-5 rounded-3xl border border-slate-200 dark:border-white/5 shadow-sm hover:-translate-y-2 transition-all duration-300">
-                      <div className={`w-14 h-14 ${card.color} rounded-2xl flex items-center justify-center text-white mb-4 shadow-lg`}>{card.icon}</div>
-                      <h4 className="font-bold text-slate-800 dark:text-white mb-1">{card.title}</h4>
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400">{card.desc}</p>
-                    </Link>
+                  ] : [
+                    { icon: <MapPin size={24}/>, title: 'Explore', desc: 'Find jobs', color: 'bg-blue-500', path: '/jobs' },
+                    { icon: <Briefcase size={24}/>, title: 'My Status', desc: 'Track requests', color: 'bg-emerald-500', navIndex: 3 },
+                    { icon: <Sparkles size={24}/>, title: 'NOVARA AI', desc: 'Smart search', color: 'bg-violet-600', path: '/ai' },
+                    { icon: <ShieldAlert size={24}/>, title: 'Emergency', desc: 'Quick help', color: 'bg-red-500', path: '/emergency' },
+                  ]).map((card, i) => (
+                    card.navIndex !== undefined ? (
+                      <button key={i} type="button" onClick={() => setActiveNav(card.navIndex)} className="text-left group bg-white dark:bg-white/5 p-5 rounded-3xl border border-slate-200 dark:border-white/5 shadow-sm hover:-translate-y-2 transition-all duration-300">
+                        <div className={`w-14 h-14 ${card.color} rounded-2xl flex items-center justify-center text-white mb-4 shadow-lg`}>{card.icon}</div>
+                        <h4 className="font-bold text-slate-800 dark:text-white mb-1">{card.title}</h4>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">{card.desc}</p>
+                      </button>
+                    ) : (
+                      <Link key={i} to={card.path} className="group bg-white dark:bg-white/5 p-5 rounded-3xl border border-slate-200 dark:border-white/5 shadow-sm hover:-translate-y-2 transition-all duration-300">
+                        <div className={`w-14 h-14 ${card.color} rounded-2xl flex items-center justify-center text-white mb-4 shadow-lg`}>{card.icon}</div>
+                        <h4 className="font-bold text-slate-800 dark:text-white mb-1">{card.title}</h4>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">{card.desc}</p>
+                      </Link>
+                    )
                   ))}
                 </div>
               </div>
@@ -295,23 +347,29 @@ export default function Dashboard() {
                <h2 className="text-3xl font-black text-slate-900 dark:text-white mb-8">{isEmployer ? "Applicant Management" : "My Applications Status"}</h2>
                <div className="space-y-10">
                   {isEmployer ? (
-                    postedJobs.map(job => (
+                    postedJobs.length > 0 ? postedJobs.map(job => (
                       <div key={job.id} className="space-y-6">
-                        <div className="flex items-center gap-4">
+                        <div className="flex flex-wrap items-center gap-4">
                           <div className="h-8 w-1.5 bg-violet-600 rounded-full"></div>
                           <h3 className="text-xl font-black text-slate-800 dark:text-white">{job.title}</h3>
-                          <span className="px-3 py-1 bg-slate-100 dark:bg-white/5 text-[10px] font-black uppercase text-slate-400 rounded-lg">{job.Applications?.length || 0} APPLICANTS</span>
+                          <span className="px-3 py-1 bg-slate-100 dark:bg-white/5 text-[10px] font-black uppercase text-slate-500 rounded-lg">{job.category} · ₹{job.paymentAmount}</span>
+                          <span className="px-3 py-1 bg-violet-50 dark:bg-violet-500/10 text-[10px] font-black uppercase text-violet-600 rounded-lg">{job.Applications?.length || 0} APPLICANTS</span>
                         </div>
                         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
                           {job.Applications?.length > 0 ? job.Applications.map((app, j) => (
                             <div key={j} className="group flex flex-col p-6 bg-slate-50 dark:bg-white/5 rounded-[32px] border border-slate-100 dark:border-white/5 hover:border-violet-500/30 transition-all shadow-sm">
-                              <div className="flex items-center gap-4 mb-6">
-                                <div className="w-14 h-14 bg-linear-to-br from-violet-600 to-indigo-600 rounded-2xl flex items-center justify-center text-white text-xl font-black shadow-lg">{app.User?.name?.[0]}</div>
+                              <div className="flex items-center gap-4 mb-4">
+                                <div className="w-14 h-14 bg-linear-to-br from-violet-600 to-indigo-600 rounded-2xl flex items-center justify-center text-white text-xl font-black shadow-lg">{app.User?.name?.[0] || '?'}</div>
                                 <div className="flex-1 min-w-0">
-                                  <p className="text-sm font-black text-slate-900 dark:text-white truncate">{app.User?.name}</p>
-                                  <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">{app.status}</p>
+                                  <p className="text-sm font-black text-slate-900 dark:text-white truncate">{app.User?.name || 'Applicant'}</p>
+                                  <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">{app.status} {app.User?.rating ? `· ★ ${app.User.rating}` : ''}</p>
                                 </div>
                               </div>
+                              {app.experience && (
+                                <p className="text-xs text-slate-600 dark:text-slate-300 bg-white dark:bg-black/40 p-3 rounded-xl mb-4 line-clamp-3">
+                                  {app.experience}
+                                </p>
+                              )}
                               
                               {app.deliveryFile && (
                                 <div className="mb-4 p-4 bg-white dark:bg-black rounded-2xl border border-dashed border-violet-500/30">
@@ -320,14 +378,14 @@ export default function Dashboard() {
                                 </div>
                               )}
 
-                              <div className="flex gap-3">
+                              <div className="flex gap-3 mt-auto">
                                 <button onClick={() => navigate(`/chat?userId=${app.UserId}&jobId=${job.id}`)} className="flex-1 py-3 bg-white dark:bg-white/5 text-violet-600 rounded-2xl border border-slate-100 dark:border-white/5 font-bold text-xs hover:bg-violet-50 transition-all flex items-center justify-center gap-2">
                                   <MessageSquare size={16} /> Chat
                                 </button>
                                 {app.status === 'Pending' ? (
                                   <>
-                                    <button onClick={() => handleHire(app.id, 'Approved')} className="flex-1 py-3 bg-violet-600 text-white rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-lg shadow-violet-600/20 active:scale-95 transition-all">Approve</button>
-                                    <button onClick={() => handleHire(app.id, 'Rejected')} className="p-3 bg-red-50 text-red-500 rounded-2xl hover:bg-red-500 hover:text-white transition-all"><X size={18}/></button>
+                                    <button onClick={() => handleHire(app.id, 'Approved')} className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-lg shadow-emerald-600/20 active:scale-95 transition-all">Accept</button>
+                                    <button onClick={() => handleHire(app.id, 'Rejected')} className="p-3 bg-red-50 text-red-500 rounded-2xl hover:bg-red-500 hover:text-white transition-all" title="Reject"><X size={18}/></button>
                                   </>
                                 ) : (
                                   <div className="flex-1 flex flex-col gap-2">
@@ -344,7 +402,14 @@ export default function Dashboard() {
                           )) : <p className="text-xs text-slate-400 font-bold px-6 py-4 bg-slate-50 dark:bg-white/5 rounded-2xl border border-dashed border-slate-200 dark:border-white/10 w-full">No applications received yet.</p>}
                         </div>
                       </div>
-                    ))
+                    )) : (
+                      <div className="text-center py-12 space-y-4">
+                        <p className="text-slate-400 font-bold uppercase tracking-widest">You haven&apos;t posted any jobs yet.</p>
+                        <button type="button" onClick={() => setActiveNav(1)} className="px-6 py-3 bg-violet-600 text-white rounded-2xl font-bold text-sm hover:bg-violet-700 transition-all">
+                          Post Your First Job
+                        </button>
+                      </div>
+                    )
                   ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                       {applications.map((app, i) => (
@@ -427,9 +492,19 @@ export default function Dashboard() {
                       {['Delivery', 'Event Support', 'Poster Design', 'Tutoring', 'Data Entry', 'Photography', 'Cleaning', 'Marketing', 'Home Services', 'Other'].map(c => <option key={c}>{c}</option>)}
                     </select>
                   </div>
-                  <div className="space-y-6">
+                  <div className="space-y-4">
                     <label className="block text-xs font-black text-slate-400 uppercase tracking-widest">Budget (₹)</label>
                     <input type="number" required className="w-full p-4 bg-slate-50 dark:bg-white/5 rounded-2xl border-none outline-none focus:ring-2 focus:ring-violet-500 font-bold dark:text-white" placeholder="500" value={postJobData.paymentAmount} onChange={e => setPostJobData({...postJobData, paymentAmount: e.target.value})} />
+                  </div>
+                  <div className="space-y-4">
+                    <label className="block text-xs font-black text-slate-400 uppercase tracking-widest">Payment Mode</label>
+                    <select className="w-full p-4 bg-slate-50 dark:bg-white/5 rounded-2xl font-bold dark:text-white appearance-none border-none outline-none" value={postJobData.paymentMode} onChange={e => setPostJobData({...postJobData, paymentMode: e.target.value})}>
+                      {['Cash', 'UPI', 'Online', 'Wallet'].map(m => <option key={m}>{m}</option>)}
+                    </select>
+                  </div>
+                  <div className="space-y-4">
+                    <label className="block text-xs font-black text-slate-400 uppercase tracking-widest">Work Address / Area</label>
+                    <input required className="w-full p-4 bg-slate-50 dark:bg-white/5 rounded-2xl border-none outline-none focus:ring-2 focus:ring-violet-500 font-bold dark:text-white" placeholder="e.g. Madhapur, Hyderabad" value={postJobData.address} onChange={e => setPostJobData({...postJobData, address: e.target.value})} />
                   </div>
                 </div>
                 <button type="submit" disabled={postJobLoading} className="w-full py-5 bg-violet-600 text-white font-black rounded-2xl shadow-xl shadow-violet-600/30 hover:bg-violet-700 transition-all active:scale-95 disabled:opacity-50">

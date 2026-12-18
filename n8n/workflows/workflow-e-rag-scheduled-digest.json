@@ -1,0 +1,85 @@
+{
+  "name": "Connect Locally - Workflow E: Scheduled NOVARA RAG Digest",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "hours", "hoursInterval": 24 }]
+        }
+      },
+      "id": "daily-schedule-trigger",
+      "name": "Daily Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.APP_BASE_URL || 'https://connectlocally.vercel.app') + '/api/n8n/rag-digest' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-n8n-webhook-secret",
+              "value": "={{ $env.N8N_WEBHOOK_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={ \"query\": \"Summarize top open urgent local jobs and available skilled workers\" }"
+      },
+      "id": "call-novara-rag-digest",
+      "name": "Call NOVARA AI Digest",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $env.ADMIN_ALERT_EMAIL || '' }}",
+              "operation": "isNotEmpty"
+            }
+          ]
+        }
+      },
+      "id": "if-digest-recipient",
+      "name": "Has Digest Recipient?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [760, 300]
+    },
+    {
+      "parameters": {
+        "fromEmail": "NOVARA AI Digest <onboarding@resend.dev>",
+        "toEmail": "={{ $env.ADMIN_ALERT_EMAIL }}",
+        "subject": "Daily Connect Locally Marketplace Digest (NOVARA AI)",
+        "html": "={{ '<h3>Daily NOVARA AI Marketplace Digest</h3><p>' + ($json.answer || '').replace(/\\n/g, '<br/>') + '</p>' }}"
+      },
+      "id": "send-digest-email",
+      "name": "Send Daily Digest Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1020, 300],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Daily Schedule Trigger": {
+      "main": [[{ "node": "Call NOVARA AI Digest", "type": "main", "index": 0 }]]
+    },
+    "Call NOVARA AI Digest": {
+      "main": [[{ "node": "Has Digest Recipient?", "type": "main", "index": 0 }]]
+    },
+    "Has Digest Recipient?": {
+      "main": [[{ "node": "Send Daily Digest Email", "type": "main", "index": 0 }], []]
+    }
+  },
+  "settings": { "executionOrder": "v1" }
+}

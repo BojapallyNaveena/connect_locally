@@ -4,6 +4,7 @@ import Application from './Application.js';
 import Message from './Message.js';
 import Review from './Review.js';
 import Payment from './Payment.js';
+import WorkflowEvent from './WorkflowEvent.js';
 
 // User -> Job (Employer posting jobs)
 User.hasMany(Job, { foreignKey: 'postedById', as: 'postedJobs' });
@@ -50,4 +51,4 @@ Payment.belongsTo(User, { foreignKey: 'ReceiverId', as: 'receiver' });
 Job.hasMany(Payment, { foreignKey: 'JobId' });
 Payment.belongsTo(Job, { foreignKey: 'JobId' });
 
-export { User, Job, Application, Message, Review, Payment };
+export { User, Job, Application, Message, Review, Payment, WorkflowEvent };

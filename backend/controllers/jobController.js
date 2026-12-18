@@ -1,7 +1,8 @@
-import { Job, User, Application } from '../models/index.js';
+import { Job, User, Application, WorkflowEvent } from '../models/index.js';
 import sequelize from '../config/db.js';
 import { generateEmbedding, jobToEmbedText } from '../rag/embeddings.js';
 import { addItem } from '../rag/vectorStore.js';
+import { dispatchN8nEvent, findMatchingWorkersForJob } from '../services/n8nService.js';
 
 // Post a new job
 export const createJob = async (req, res) => {
@@ -53,6 +54,52 @@ export const createJob = async (req, res) => {
         // Don't fail the job creation if indexing fails
       }
     }
+
+    const candidateWorkers = await findMatchingWorkersForJob(newJob, req.user.id);
+    const workersToNotify = [];
+    for (const worker of candidateWorkers) {
+      const alertKey = `job.alert:${newJob.id}:worker:${worker.id}`;
+      const [, created] = await WorkflowEvent.findOrCreate({
+        where: { idempotencyKey: alertKey },
+        defaults: {
+          idempotencyKey: alertKey,
+          eventType: 'job.alert',
+          entityId: String(newJob.id),
+          recipientEmail: worker.email,
+          status: 'sent',
+          attempts: 1,
+          processedAt: new Date(),
+          metadata: { jobId: newJob.id, workerId: worker.id }
+        }
+      });
+      if (created) {
+        workersToNotify.push(worker);
+      }
+    }
+
+    await dispatchN8nEvent({
+      eventType: 'job.created',
+      idempotencyKey: `job.created:${newJob.id}`,
+      entityId: String(newJob.id),
+      recipientEmail: req.user.email || null,
+      payload: {
+        job: {
+          id: newJob.id,
+          title: newJob.title,
+          description: newJob.description,
+          category: newJob.category,
+          paymentAmount: newJob.paymentAmount,
+          paymentMode: newJob.paymentMode,
+          wage: newJob.paymentAmount,
+          address: newJob.address,
+          status: newJob.status,
+          employerId: req.user.id,
+          createdAt: newJob.createdAt
+        },
+        matchedWorkers: workersToNotify,
+        matchedCount: workersToNotify.length
+      }
+    }).catch((err) => console.error('[n8n] job.created dispatch error:', err.message));
 
     res.status(201).json({ message: 'Job posted successfully', job: newJob });
   } catch (error) {
@@ -135,7 +182,7 @@ export const getJobs = async (req, res) => {
           required: false,
           include: [{ 
             model: User, 
-            attributes: ['id', 'name', 'profileImage'],
+            attributes: ['id', 'name', 'profileImage', 'rating', 'skills'],
             required: false 
           }]
         }

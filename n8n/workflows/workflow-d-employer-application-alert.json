@@ -1,0 +1,87 @@
+{
+  "name": "Connect Locally - Workflow D: Employer Application Alert",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "connect-locally-application-created",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-application-created",
+      "name": "Webhook (Application Created)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.body.data.employer.email || '' }}",
+              "operation": "isNotEmpty"
+            }
+          ]
+        }
+      },
+      "id": "if-employer-email",
+      "name": "Has Employer Email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "fromEmail": "Connect Locally Hiring <onboarding@resend.dev>",
+        "toEmail": "={{ $json.body.data.employer.email }}",
+        "subject": "={{ 'New Applicant for ' + ($json.body.data.job.title || 'Your Job') }}",
+        "html": "={{ '<h3>Hi ' + ($json.body.data.employer.name || 'Employer') + ',</h3><p><strong>' + ($json.body.data.applicant.name || 'A verified worker') + '</strong> applied to <strong>' + ($json.body.data.job.title || 'your job') + '</strong>.</p><ul><li><strong>Applicant Rating:</strong> ' + ($json.body.data.applicant.rating || 'New') + '</li><li><strong>Verification:</strong> Email / Phone / Aadhaar Verified</li><li><strong>Experience Note:</strong> ' + ($json.body.data.application.experience || 'Submitted via Connect Locally') + '</li></ul><p><a href=\"' + ($env.APP_BASE_URL || 'https://connectlocally.vercel.app') + '/dashboard?tab=status\">Review & Approve in Status</a></p>' }}"
+      },
+      "id": "send-employer-alert",
+      "name": "Notify Employer",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [740, 300],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.APP_BASE_URL || 'https://connectlocally.vercel.app') + '/api/n8n/audit-callback' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-n8n-webhook-secret",
+              "value": "={{ $env.N8N_WEBHOOK_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { idempotencyKey: $('Webhook (Application Created)').item.json.body.idempotencyKey, eventType: 'application.created', recipientEmail: $('Webhook (Application Created)').item.json.body.data.employer.email, status: 'sent', metadata: { applicationId: $('Webhook (Application Created)').item.json.body.data.application.id } } }}"
+      },
+      "id": "audit-callback-d",
+      "name": "Record Application Alert Audit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1000, 300]
+    }
+  ],
+  "connections": {
+    "Webhook (Application Created)": {
+      "main": [[{ "node": "Has Employer Email?", "type": "main", "index": 0 }]]
+    },
+    "Has Employer Email?": {
+      "main": [[{ "node": "Notify Employer", "type": "main", "index": 0 }], []]
+    },
+    "Notify Employer": {
+      "main": [[{ "node": "Record Application Alert Audit", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" }
+}

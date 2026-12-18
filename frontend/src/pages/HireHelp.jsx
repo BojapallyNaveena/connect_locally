@@ -14,6 +14,7 @@ export default function HireHelp() {
   });
   const [error, setError] = useState('');
   const [unverifiedEmail, setUnverifiedEmail] = useState('');
+  const [roleMismatch, setRoleMismatch] = useState(null);
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
@@ -21,36 +22,61 @@ export default function HireHelp() {
     setFormData({...formData, [e.target.name]: e.target.value});
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const submitEmployerSignIn = async (switchToPortalRole = false) => {
     setError('');
     setUnverifiedEmail('');
+    setRoleMismatch(null);
     setLoading(true);
     try {
-      if (isLogin) {
-        const res = await axios.post(`${API_URL}/api/auth/login`, formData);
-        localStorage.setItem('token', res.data.token);
-        navigate('/post-job');
-        window.location.reload();
-      } else {
-        const res = await axios.post(`${API_URL}/api/auth/register`, {
-          ...formData,
-          role: 'employer'
-        });
-        if (res.data.requiresVerification || !res.data.token) {
-          const targetEmail = encodeURIComponent(res.data.email || formData.email.trim());
-          navigate(`/verify-email?email=${targetEmail}&redirect=/post-job&sent=1`);
-          return;
-        }
-        localStorage.setItem('token', res.data.token);
-        navigate('/post-job');
-        window.location.reload();
-      }
+      const res = await axios.post(`${API_URL}/api/auth/login`, {
+        ...formData,
+        portalRole: 'employer',
+        switchToPortalRole
+      });
+      localStorage.setItem('token', res.data.token);
+      navigate('/dashboard');
+      window.location.reload();
     } catch (err) {
       if (err.response?.data?.requiresVerification) {
         setUnverifiedEmail(err.response.data.email || formData.email.trim());
       }
-      setError(extractAuthError(err, `${isLogin ? 'Login' : 'Registration'} failed`));
+      if (err.response?.data?.roleMismatch) {
+        setRoleMismatch(err.response.data);
+      }
+      setError(extractAuthError(err, 'Login failed'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (isLogin) {
+      await submitEmployerSignIn(false);
+      return;
+    }
+    setError('');
+    setUnverifiedEmail('');
+    setRoleMismatch(null);
+    setLoading(true);
+    try {
+      const res = await axios.post(`${API_URL}/api/auth/register`, {
+        ...formData,
+        role: 'employer'
+      });
+      if (res.data.requiresVerification || !res.data.token) {
+        const targetEmail = encodeURIComponent(res.data.email || formData.email.trim());
+        navigate(`/verify-email?email=${targetEmail}&redirect=/dashboard&sent=1`);
+        return;
+      }
+      localStorage.setItem('token', res.data.token);
+      navigate('/dashboard');
+      window.location.reload();
+    } catch (err) {
+      if (err.response?.data?.requiresVerification) {
+        setUnverifiedEmail(err.response.data.email || formData.email.trim());
+      }
+      setError(extractAuthError(err, 'Registration failed'));
     } finally {
       setLoading(false);
     }
@@ -149,11 +175,26 @@ export default function HireHelp() {
             </div>
 
             {error && (
-              <div className="bg-red-50 text-red-600 p-3 rounded-xl text-sm text-center border border-red-100 mb-6 space-y-2">
+              <div className="bg-red-50 text-red-600 p-3 rounded-xl text-sm text-center border border-red-100 mb-6 space-y-3">
                 <div>{error}</div>
+                {roleMismatch && (
+                  <div className="flex flex-col gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => submitEmployerSignIn(true)}
+                      className="w-full py-2 px-3 bg-fuchsia-600 hover:bg-fuchsia-700 text-white font-bold rounded-lg text-xs transition-all"
+                    >
+                      Switch Account to Employer & Sign In
+                    </button>
+                    <Link to="/find-work" className="text-xs font-semibold text-slate-600 hover:underline">
+                      Go to Find Work (Worker Login) instead →
+                    </Link>
+                  </div>
+                )}
                 {unverifiedEmail && (
                   <Link
-                    to={`/verify-email?email=${encodeURIComponent(unverifiedEmail)}&redirect=/post-job`}
+                    to={`/verify-email?email=${encodeURIComponent(unverifiedEmail)}&redirect=/dashboard`}
                     className="inline-block font-bold text-fuchsia-600 hover:underline"
                   >
                     Verify Email with OTP →

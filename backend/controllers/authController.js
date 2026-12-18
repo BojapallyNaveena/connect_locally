@@ -6,8 +6,11 @@ import { getJwtSecret } from '../config/jwt.js';
 import { createSupabaseClient } from '../config/supabase.js';
 import { generateEmbedding, userToEmbedText } from '../rag/embeddings.js';
 import { addItem } from '../rag/vectorStore.js';
+import { dispatchN8nEvent } from '../services/n8nService.js';
 
 const ALLOWED_ROLES = new Set(['student', 'worker', 'employer', 'ngo']);
+const EMPLOYER_ROLES = new Set(['employer', 'ngo']);
+const WORKER_ROLES = new Set(['worker', 'student']);
 
 const indexUserForRag = async (user) => {
   if (!process.env.GEMINI_API_KEY) return;
@@ -188,6 +191,21 @@ export const register = async (req, res) => {
       });
     }
 
+    await dispatchN8nEvent({
+      eventType: 'user.registered',
+      idempotencyKey: `user.registered:${user.id}`,
+      entityId: String(user.id),
+      recipientEmail: user.email,
+      payload: {
+        userId: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        isEmailVerified: false,
+        registeredAt: new Date().toISOString()
+      }
+    }).catch((err) => console.error('[n8n] user.registered dispatch error:', err.message));
+
     return res.status(201).json({
       message: 'Verification OTP sent to your email. Please enter the 6-digit code to activate your account.',
       requiresVerification: true,
@@ -288,6 +306,22 @@ export const verifyEmailOtp = async (req, res) => {
 
     await indexUserForRag(user);
 
+    await dispatchN8nEvent({
+      eventType: 'user.verified',
+      idempotencyKey: `user.verified:${user.id}`,
+      entityId: String(user.id),
+      recipientEmail: user.email,
+      payload: {
+        userId: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        isEmailVerified: true,
+        verifiedAt: new Date().toISOString(),
+        adminAlertEmail: process.env.ADMIN_ALERT_EMAIL || null
+      }
+    }).catch((err) => console.error('[n8n] user.verified dispatch error:', err.message));
+
     const token = signUserToken(user);
 
     return res.status(200).json({
@@ -349,7 +383,7 @@ export const resendVerificationOtp = async (req, res) => {
 export const login = async (req, res) => {
   try {
     const email = req.body.email?.trim().toLowerCase();
-    const { password } = req.body;
+    const { password, portalRole, switchToPortalRole } = req.body;
 
     if (!email || !password) {
       return res.status(400).json({ message: 'Email and password are required' });
@@ -376,6 +410,34 @@ export const login = async (req, res) => {
       });
     }
 
+    if (portalRole === 'employer' && !EMPLOYER_ROLES.has(user.role)) {
+      if (switchToPortalRole === true) {
+        user.role = 'employer';
+        await user.save();
+        await indexUserForRag(user);
+      } else {
+        return res.status(403).json({
+          message: `This email is registered as a ${user.role} account. Switch this account to Employer to post jobs and accept applicants, or sign in via Worker Login.`,
+          roleMismatch: true,
+          currentRole: user.role,
+          expectedRole: 'employer'
+        });
+      }
+    } else if (portalRole === 'worker' && !WORKER_ROLES.has(user.role)) {
+      if (switchToPortalRole === true) {
+        user.role = 'worker';
+        await user.save();
+        await indexUserForRag(user);
+      } else {
+        return res.status(403).json({
+          message: `This email is registered as an ${user.role} account. Switch this account to Worker to apply for jobs, or sign in via Employer Login.`,
+          roleMismatch: true,
+          currentRole: user.role,
+          expectedRole: 'worker'
+        });
+      }
+    }
+
     // Create token
     const token = signUserToken(user);
 
@@ -391,6 +453,36 @@ export const login = async (req, res) => {
       error: error.message,
       stack: process.env.NODE_ENV === 'development' ? error.stack : undefined
     });
+  }
+};
+
+export const switchRole = async (req, res) => {
+  try {
+    const requestedRole = req.body.role?.trim().toLowerCase();
+    if (!requestedRole || !ALLOWED_ROLES.has(requestedRole)) {
+      return res.status(400).json({
+        message: 'Invalid role. Allowed roles: worker, student, employer, ngo.'
+      });
+    }
+
+    const user = await User.findByPk(req.user.id);
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    user.role = requestedRole;
+    await user.save();
+    await indexUserForRag(user);
+
+    const token = signUserToken(user);
+    return res.status(200).json({
+      message: `Switched account role to ${requestedRole}`,
+      token,
+      user: formatAuthUser(user)
+    });
+  } catch (error) {
+    console.error('Switch role error:', error);
+    return res.status(500).json({ message: 'Failed to switch role' });
   }
 };
 

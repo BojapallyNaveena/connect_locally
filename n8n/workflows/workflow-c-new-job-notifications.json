@@ -1,0 +1,80 @@
+{
+  "name": "Connect Locally - Workflow C: Matching Worker Job Notifications",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "connect-locally-job-created",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-job-created",
+      "name": "Webhook (Job Created)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || {};\nconst data = body.data || {};\nconst job = data.job || {};\nconst workers = Array.isArray(data.matchedWorkers) ? data.matchedWorkers : [];\nreturn workers.filter(w => w && w.email).map(worker => ({\n  json: {\n    idempotencyKey: body.idempotencyKey,\n    job,\n    worker\n  }\n}));"
+      },
+      "id": "expand-matched-workers",
+      "name": "Expand Matched Workers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "fromEmail": "Connect Locally Jobs <onboarding@resend.dev>",
+        "toEmail": "={{ $json.worker.email }}",
+        "subject": "={{ 'New Matching Job: ' + ($json.job.title || 'Local Opportunity') }}",
+        "html": "={{ '<h3>Hi ' + ($json.worker.name || 'Worker') + ',</h3><p>A new local job matches your profile:</p><ul><li><strong>Title:</strong> ' + ($json.job.title || '') + '</li><li><strong>Category:</strong> ' + ($json.job.category || '') + '</li><li><strong>Budget:</strong> INR ' + ($json.job.wage || 'N/A') + '</li><li><strong>Location:</strong> ' + ($json.job.address || 'Nearby') + '</li></ul><p><a href=\"' + ($env.APP_BASE_URL || 'https://connectlocally.vercel.app') + '/jobs\">View & Apply Now</a></p>' }}"
+      },
+      "id": "send-job-alert-email",
+      "name": "Send Job Alert Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [740, 300],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.APP_BASE_URL || 'https://connectlocally.vercel.app') + '/api/n8n/audit-callback' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-n8n-webhook-secret",
+              "value": "={{ $env.N8N_WEBHOOK_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { idempotencyKey: 'job.alert:' + $json.job.id + ':worker:' + $json.worker.id, eventType: 'job.alert', recipientEmail: $json.worker.email, status: 'sent', metadata: { jobId: $json.job.id, workerId: $json.worker.id } } }}"
+      },
+      "id": "audit-callback-c",
+      "name": "Record Job Alert Audit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1000, 300]
+    }
+  ],
+  "connections": {
+    "Webhook (Job Created)": {
+      "main": [[{ "node": "Expand Matched Workers", "type": "main", "index": 0 }]]
+    },
+    "Expand Matched Workers": {
+      "main": [[{ "node": "Send Job Alert Email", "type": "main", "index": 0 }]]
+    },
+    "Send Job Alert Email": {
+      "main": [[{ "node": "Record Job Alert Audit", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" }
+}

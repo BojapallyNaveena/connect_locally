@@ -9,26 +9,39 @@ export default function LoginEmployer() {
   const [formData, setFormData] = useState({ email: '', password: '' });
   const [error, setError] = useState('');
   const [unverifiedEmail, setUnverifiedEmail] = useState('');
+  const [roleMismatch, setRoleMismatch] = useState(null);
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const submitLogin = async (switchToPortalRole = false) => {
     setError('');
     setUnverifiedEmail('');
+    setRoleMismatch(null);
     setLoading(true);
     try {
-      const res = await axios.post(`${API_URL}/api/auth/login`, formData);
+      const res = await axios.post(`${API_URL}/api/auth/login`, {
+        ...formData,
+        portalRole: 'employer',
+        switchToPortalRole
+      });
       localStorage.setItem('token', res.data.token);
       window.location.href = '/dashboard';
     } catch (err) {
       if (err.response?.data?.requiresVerification) {
         setUnverifiedEmail(err.response.data.email || formData.email.trim());
       }
+      if (err.response?.data?.roleMismatch) {
+        setRoleMismatch(err.response.data);
+      }
       setError(extractAuthError(err, 'Login failed. Check your credentials.'));
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    await submitLogin(false);
   };
 
   return (
@@ -50,8 +63,23 @@ export default function LoginEmployer() {
         </div>
 
         {error && (
-          <div className="bg-red-50 text-red-500 p-3 rounded-xl text-sm text-center border border-red-100 mb-6 space-y-2">
+          <div className="bg-red-50 text-red-600 p-3 rounded-xl text-sm text-center border border-red-100 mb-6 space-y-3">
             <div>{error}</div>
+            {roleMismatch && (
+              <div className="flex flex-col gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => submitLogin(true)}
+                  className="w-full py-2 px-3 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-lg text-xs transition-all"
+                >
+                  Switch Account to Employer & Sign In
+                </button>
+                <Link to="/login-worker" className="text-xs font-semibold text-slate-600 hover:underline">
+                  Go to Worker Login instead →
+                </Link>
+              </div>
+            )}
             {unverifiedEmail && (
               <Link
                 to={`/verify-email?email=${encodeURIComponent(unverifiedEmail)}&redirect=/dashboard`}
@@ -103,7 +131,7 @@ export default function LoginEmployer() {
           </p>
           <p className="text-sm text-slate-500">
             No account?{' '}
-            <Link to="/register" className="font-bold text-violet-600 hover:text-violet-700">Create one free</Link>
+            <Link to="/register?role=employer" className="font-bold text-violet-600 hover:text-violet-700">Create Employer Account</Link>
           </p>
         </div>
       </div>

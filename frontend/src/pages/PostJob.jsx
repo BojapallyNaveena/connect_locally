@@ -56,7 +56,7 @@ export default function PostJob() {
       await axios.post(`${API_URL}/api/jobs`, payload, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      navigate('/jobs');
+      navigate('/dashboard?tab=status');
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to post job');
     } finally {

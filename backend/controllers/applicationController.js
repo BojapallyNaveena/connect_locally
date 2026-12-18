@@ -1,4 +1,5 @@
 import { Application, Job, User } from '../models/index.js';
+import { dispatchN8nEvent } from '../services/n8nService.js';
 
 export const applyForJob = async (req, res) => {
   try {
@@ -34,6 +35,56 @@ export const applyForJob = async (req, res) => {
       aadharNumber,
       status: 'Pending'
     });
+
+    const jobWithEmployer = await Job.findByPk(jobId, {
+      include: [{ model: User, as: 'postedBy', attributes: ['id', 'name', 'email'] }]
+    });
+
+    const employer = jobWithEmployer?.postedBy || null;
+
+    await dispatchN8nEvent({
+      eventType: 'application.created',
+      idempotencyKey: `application.created:${application.id}`,
+      entityId: String(application.id),
+      recipientEmail: employer?.email || null,
+      payload: {
+        application: {
+          id: application.id,
+          jobId: application.JobId,
+          status: application.status,
+          experience: application.experience || '',
+          createdAt: application.createdAt
+        },
+        job: jobWithEmployer
+          ? {
+              id: jobWithEmployer.id,
+              title: jobWithEmployer.title,
+              category: jobWithEmployer.category,
+              paymentAmount: jobWithEmployer.paymentAmount,
+              paymentMode: jobWithEmployer.paymentMode,
+              address: jobWithEmployer.address
+            }
+          : { id: jobId },
+        applicant: {
+          id: user.id,
+          name: user.name,
+          rating: user.rating,
+          skills: user.skills || [],
+          verified: {
+            email: Boolean(user.isEmailVerified),
+            phone: Boolean(user.isPhoneVerified),
+            aadhar: Boolean(user.isAadharVerified)
+          }
+        },
+        employer: employer
+          ? {
+              id: employer.id,
+              name: employer.name,
+              email: employer.email
+            }
+          : null
+      }
+    }).catch((err) => console.error('[n8n] application.created dispatch error:', err.message));
 
     res.status(201).json({ message: 'Application submitted successfully', application });
   } catch (error) {

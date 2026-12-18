@@ -64,6 +64,7 @@ import reviewRoutes from './routes/reviews.js';
 import paymentRoutes from './routes/payments.js';
 import applicationRoutes from './routes/applications.js';
 import ragRoutes from './routes/rag.js';
+import n8nRoutes from './routes/n8n.js';
 import './models/index.js';
 
 let dbReadyPromise = null;
@@ -119,6 +120,7 @@ app.use('/api/reviews', reviewRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/applications', applicationRoutes);
 app.use('/api/rag', ragRoutes);
+app.use('/api/n8n', n8nRoutes);
 
 app.get('/', (req, res) => {
   res.send(`HyperLocal Connect API is running with ${sequelize.getDialect()}...`);

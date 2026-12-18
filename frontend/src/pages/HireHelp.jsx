@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Building, Mail, Lock, User, ArrowRight, ArrowLeft, Sparkles, Users } from 'lucide-react';
 import axios from 'axios';
 import API_URL from '../utils/api';
+import GoogleAuthButton from '../components/GoogleAuthButton';
 
 export default function HireHelp() {
   const [isLogin, setIsLogin] = useState(true);
@@ -39,7 +40,11 @@ export default function HireHelp() {
         window.location.reload();
       }
     } catch (err) {
-      setError(err.response?.data?.message || `${isLogin ? 'Login' : 'Registration'} failed`);
+      setError(
+        err.response?.data?.error ||
+        err.response?.data?.message ||
+        `${isLogin ? 'Login' : 'Registration'} failed`
+      );
     } finally {
       setLoading(false);
     }
@@ -218,6 +223,8 @@ export default function HireHelp() {
                 )}
               </button>
             </form>
+
+            <GoogleAuthButton role="employer" redirectTo="/post-job" onError={setError} />
 
             <div className="mt-6 text-center">
               <p className="text-slate-600">

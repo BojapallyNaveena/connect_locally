@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Mail, Lock, ArrowRight, Search } from 'lucide-react';
 import axios from 'axios';
 import API_URL from '../utils/api';
+import GoogleAuthButton from '../components/GoogleAuthButton';
 
 export default function LoginWorker() {
   const [formData, setFormData] = useState({ email: '', password: '' });
@@ -82,6 +83,8 @@ export default function LoginWorker() {
             {!loading && <ArrowRight size={18} />}
           </button>
         </form>
+
+        <GoogleAuthButton role="worker" redirectTo="/dashboard" onError={setError} />
 
         <div className="mt-6 text-center space-y-3">
           <p className="text-sm text-slate-500">

@@ -19,6 +19,7 @@ import LoginWorker from './pages/LoginWorker';
 import Profile from './pages/Profile';
 import Emergency from './pages/Emergency';
 import Admin from './pages/Admin';
+import AuthCallback from './pages/AuthCallback';
 
 
 // Layout with Navbar + Footer
@@ -109,8 +110,9 @@ function App() {
       <Router>
 
       <Routes>
-        {/* Dashboard: full-screen layout, no Navbar/Footer */}
+        {/* Dashboard & OAuth callback: full-screen layout, no Navbar/Footer */}
         <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/auth/callback" element={<AuthCallback />} />
 
         {/* All other pages: use Navbar + Footer layout */}
         <Route element={<MainLayout />}>

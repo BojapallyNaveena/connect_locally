@@ -1,9 +1,48 @@
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { User } from '../models/index.js';
 import { getJwtSecret } from '../config/jwt.js';
+import { supabase } from '../config/supabase.js';
 import { generateEmbedding, userToEmbedText } from '../rag/embeddings.js';
 import { addItem } from '../rag/vectorStore.js';
+
+const ALLOWED_ROLES = new Set(['student', 'worker', 'employer', 'ngo']);
+
+const indexUserForRag = async (user) => {
+  try {
+    const text = userToEmbedText(user.toJSON());
+    const embedding = await generateEmbedding(text);
+    addItem({
+      id: user.id,
+      type: 'user',
+      name: user.name,
+      role: user.role,
+      skills: user.skills,
+      rating: user.rating,
+      reviewsCount: user.reviewsCount,
+      address: user.address,
+      availability: user.availability,
+      bio: user.bio?.slice(0, 200),
+      lat: user.lat,
+      lng: user.lng,
+      indexedAt: new Date().toISOString()
+    }, embedding);
+    console.log(`[RAG] Auto-indexed user: ${user.name}`);
+  } catch (indexError) {
+    console.error('[RAG] Failed to auto-index user:', indexError.message);
+  }
+};
+
+const signUserToken = (user) =>
+  jwt.sign({ id: user.id, role: user.role }, getJwtSecret(), { expiresIn: '7d' });
+
+const formatAuthUser = (user) => ({
+  id: user.id,
+  name: user.name,
+  email: user.email,
+  role: user.role
+});
 
 export const register = async (req, res) => {
   try {
@@ -31,46 +70,15 @@ export const register = async (req, res) => {
     });
 
     // Auto-index the new user for RAG
-    try {
-      const text = userToEmbedText(newUser.toJSON());
-      const embedding = await generateEmbedding(text);
-      addItem({
-        id: newUser.id,
-        type: 'user',
-        name: newUser.name,
-        role: newUser.role,
-        skills: newUser.skills,
-        rating: newUser.rating,
-        reviewsCount: newUser.reviewsCount,
-        address: newUser.address,
-        availability: newUser.availability,
-        bio: newUser.bio?.slice(0, 200),
-        lat: newUser.lat,
-        lng: newUser.lng,
-        indexedAt: new Date().toISOString()
-      }, embedding);
-      console.log(`[RAG] Auto-indexed new user: ${newUser.name}`);
-    } catch (indexError) {
-      console.error('[RAG] Failed to auto-index user:', indexError.message);
-      // Don't fail registration if indexing fails
-    }
+    await indexUserForRag(newUser);
 
     // Create token
-    const token = jwt.sign(
-      { id: newUser.id, role: newUser.role },
-      getJwtSecret(),
-      { expiresIn: '7d' }
-    );
+    const token = signUserToken(newUser);
 
     res.status(201).json({
       message: 'User registered successfully',
       token,
-      user: {
-        id: newUser.id,
-        name: newUser.name,
-        email: newUser.email,
-        role: newUser.role
-      }
+      user: formatAuthUser(newUser)
     });
   } catch (error) {
     console.error('Registration error detailed:', error);
@@ -99,21 +107,12 @@ export const login = async (req, res) => {
     }
 
     // Create token
-    const token = jwt.sign(
-      { id: user.id, role: user.role },
-      getJwtSecret(),
-      { expiresIn: '7d' }
-    );
+    const token = signUserToken(user);
 
     res.status(200).json({
       message: 'Login successful',
       token,
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        role: user.role
-      }
+      user: formatAuthUser(user)
     });
   } catch (error) {
     console.error('Login error detailed:', error);
@@ -121,6 +120,78 @@ export const login = async (req, res) => {
       message: 'Server error during login',
       error: error.message,
       stack: process.env.NODE_ENV === 'development' ? error.stack : undefined
+    });
+  }
+};
+
+export const googleAuth = async (req, res) => {
+  try {
+    const { accessToken, role } = req.body;
+    if (!accessToken) {
+      return res.status(400).json({ message: 'Google access token is required' });
+    }
+    if (!supabase) {
+      return res.status(500).json({ message: 'Supabase client is not configured on the server' });
+    }
+
+    const { data, error } = await supabase.auth.getUser(accessToken);
+    if (error || !data?.user?.email) {
+      return res.status(401).json({
+        message: 'Invalid or expired Google session',
+        error: error?.message
+      });
+    }
+
+    const supaUser = data.user;
+    const email = supaUser.email.toLowerCase();
+    const displayName =
+      supaUser.user_metadata?.full_name ||
+      supaUser.user_metadata?.name ||
+      email.split('@')[0];
+    const avatarUrl =
+      supaUser.user_metadata?.avatar_url ||
+      supaUser.user_metadata?.picture ||
+      null;
+    const safeRole = ALLOWED_ROLES.has(role) ? role : 'worker';
+
+    let user = await User.findOne({ where: { email } });
+
+    if (!user) {
+      const randomSecret = crypto.randomBytes(32).toString('hex');
+      const salt = await bcrypt.genSalt(10);
+      const hashedPassword = await bcrypt.hash(randomSecret, salt);
+
+      user = await User.create({
+        name: displayName,
+        email,
+        password: hashedPassword,
+        role: safeRole,
+        skills: [],
+        profileImage: avatarUrl,
+        isEmailVerified: true
+      });
+
+      await indexUserForRag(user);
+    } else if (!user.isEmailVerified || (!user.profileImage && avatarUrl)) {
+      user.isEmailVerified = true;
+      if (!user.profileImage && avatarUrl) {
+        user.profileImage = avatarUrl;
+      }
+      await user.save();
+    }
+
+    const token = signUserToken(user);
+
+    return res.status(200).json({
+      message: 'Google authentication successful',
+      token,
+      user: formatAuthUser(user)
+    });
+  } catch (error) {
+    console.error('Google auth error:', error);
+    return res.status(500).json({
+      message: 'Server error during Google sign-in',
+      error: error.message
     });
   }
 };

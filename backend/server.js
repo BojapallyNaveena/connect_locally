@@ -83,12 +83,17 @@ export const ensureDbReady = async () => {
   return dbReadyPromise;
 };
 
+const formatErrorMessage = (err) =>
+  err?.message ||
+  (Array.isArray(err?.errors) ? err.errors.map((e) => e.message).filter(Boolean).join('; ') : '') ||
+  String(err);
+
 app.get('/api/health', async (req, res) => {
   try {
     await ensureDbReady();
     res.status(200).json({ ok: true, dialect: sequelize.getDialect() });
   } catch (err) {
-    res.status(500).json({ ok: false, dialect: sequelize.getDialect(), error: err.message });
+    res.status(500).json({ ok: false, dialect: sequelize.getDialect(), error: formatErrorMessage(err) });
   }
 });
 
@@ -101,7 +106,7 @@ app.use('/api', async (req, res, next) => {
     console.error('Database connection error:', err);
     res.status(500).json({
       message: 'Database connection failed',
-      error: err.message
+      error: formatErrorMessage(err)
     });
   }
 });

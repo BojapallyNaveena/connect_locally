@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { MapPin, Mail, Lock, ArrowRight } from 'lucide-react';
 import axios from 'axios';
 import API_URL from '../utils/api';
+import { extractAuthError } from '../utils/authError';
 
 export default function Login() {
   const [formData, setFormData] = useState({
@@ -10,6 +11,7 @@ export default function Login() {
     password: ''
   });
   const [error, setError] = useState('');
+  const [unverifiedEmail, setUnverifiedEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
@@ -20,6 +22,7 @@ export default function Login() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setUnverifiedEmail('');
     setLoading(true);
     try {
       const res = await axios.post(`${API_URL}/api/auth/login`, formData);
@@ -32,8 +35,10 @@ export default function Login() {
       }
       window.location.reload(); // Refresh navbar state
     } catch (err) {
-      const message = err.response?.data?.error || err.response?.data?.message || 'Login failed';
-      setError(message);
+      if (err.response?.data?.requiresVerification) {
+        setUnverifiedEmail(err.response.data.email || formData.email.trim());
+      }
+      setError(extractAuthError(err, 'Login failed'));
     } finally {
       setLoading(false);
     }
@@ -61,8 +66,16 @@ export default function Login() {
         </div>
         
         {error && (
-          <div className="bg-red-50 text-red-500 p-3 rounded-xl text-sm text-center border border-red-100">
-            {error}
+          <div className="bg-red-50 text-red-500 p-3 rounded-xl text-sm text-center border border-red-100 space-y-2">
+            <div>{error}</div>
+            {unverifiedEmail && (
+              <Link
+                to={`/verify-email?email=${encodeURIComponent(unverifiedEmail)}&redirect=/dashboard`}
+                className="inline-block font-bold text-violet-600 hover:underline"
+              >
+                Verify Email with OTP →
+              </Link>
+            )}
           </div>
         )}
         

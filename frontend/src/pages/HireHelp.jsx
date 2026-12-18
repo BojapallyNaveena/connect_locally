@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Building, Mail, Lock, User, ArrowRight, ArrowLeft, Sparkles, Users } from 'lucide-react';
 import axios from 'axios';
 import API_URL from '../utils/api';
+import { extractAuthError } from '../utils/authError';
 
 export default function HireHelp() {
   const [isLogin, setIsLogin] = useState(true);
@@ -12,6 +13,7 @@ export default function HireHelp() {
     password: ''
   });
   const [error, setError] = useState('');
+  const [unverifiedEmail, setUnverifiedEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
@@ -22,6 +24,7 @@ export default function HireHelp() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setUnverifiedEmail('');
     setLoading(true);
     try {
       if (isLogin) {
@@ -34,16 +37,20 @@ export default function HireHelp() {
           ...formData,
           role: 'employer'
         });
+        if (res.data.requiresVerification || !res.data.token) {
+          const targetEmail = encodeURIComponent(res.data.email || formData.email.trim());
+          navigate(`/verify-email?email=${targetEmail}&redirect=/post-job&sent=1`);
+          return;
+        }
         localStorage.setItem('token', res.data.token);
         navigate('/post-job');
         window.location.reload();
       }
     } catch (err) {
-      setError(
-        err.response?.data?.error ||
-        err.response?.data?.message ||
-        `${isLogin ? 'Login' : 'Registration'} failed`
-      );
+      if (err.response?.data?.requiresVerification) {
+        setUnverifiedEmail(err.response.data.email || formData.email.trim());
+      }
+      setError(extractAuthError(err, `${isLogin ? 'Login' : 'Registration'} failed`));
     } finally {
       setLoading(false);
     }
@@ -142,8 +149,16 @@ export default function HireHelp() {
             </div>
 
             {error && (
-              <div className="bg-red-50 text-red-600 p-3 rounded-xl text-sm text-center border border-red-100 mb-6">
-                {error}
+              <div className="bg-red-50 text-red-600 p-3 rounded-xl text-sm text-center border border-red-100 mb-6 space-y-2">
+                <div>{error}</div>
+                {unverifiedEmail && (
+                  <Link
+                    to={`/verify-email?email=${encodeURIComponent(unverifiedEmail)}&redirect=/post-job`}
+                    className="inline-block font-bold text-fuchsia-600 hover:underline"
+                  >
+                    Verify Email with OTP →
+                  </Link>
+                )}
               </div>
             )}
 
@@ -227,7 +242,7 @@ export default function HireHelp() {
               <p className="text-slate-600">
                 {isLogin ? "Don't have an account? " : "Already have an account? "}
                 <button
-                  onClick={() => { setIsLogin(!isLogin); setError(''); }}
+                  onClick={() => { setIsLogin(!isLogin); setError(''); setUnverifiedEmail(''); }}
                   className="text-fuchsia-600 hover:text-fuchsia-700 font-semibold"
                 >
                   {isLogin ? 'Sign up here' : 'Sign in here'}

@@ -19,6 +19,7 @@ import LoginWorker from './pages/LoginWorker';
 import Profile from './pages/Profile';
 import Emergency from './pages/Emergency';
 import Admin from './pages/Admin';
+import VerifyEmail from './pages/VerifyEmail';
 
 
 // Layout with Navbar + Footer
@@ -118,6 +119,7 @@ function App() {
           <Route path="/home" element={<Home />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route path="/verify-email" element={<VerifyEmail />} />
           <Route path="/find-work" element={<FindWork />} />
           <Route path="/hire-help" element={<HireHelp />} />
           <Route path="/jobs" element={<Jobs />} />

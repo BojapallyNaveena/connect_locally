@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { MapPin, Mail, Lock, User, Briefcase, Building, ArrowRight } from 'lucide-react';
 import axios from 'axios';
 import API_URL from '../utils/api';
+import { extractAuthError } from '../utils/authError';
 
 export default function Register() {
   const [role, setRole] = useState('worker'); // student, worker, employer, ngo
@@ -25,11 +26,15 @@ export default function Register() {
     setLoading(true);
     try {
       const res = await axios.post(`${API_URL}/api/auth/register`, { ...formData, role });
+      if (res.data.requiresVerification || !res.data.token) {
+        const targetEmail = encodeURIComponent(res.data.email || formData.email.trim());
+        navigate(`/verify-email?email=${targetEmail}&redirect=/dashboard&sent=1`);
+        return;
+      }
       localStorage.setItem('token', res.data.token);
       navigate('/dashboard');
     } catch (err) {
-      const message = err.response?.data?.error || err.response?.data?.message || 'Registration failed';
-      setError(message);
+      setError(extractAuthError(err, 'Registration failed'));
     } finally {
       setLoading(false);
     }

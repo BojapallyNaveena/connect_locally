@@ -1,5 +1,15 @@
 import express from 'express';
-import { register, login, getProfile, updateProfile, getPublicProfile, sendOTP, verifyOTP } from '../controllers/authController.js';
+import {
+  register,
+  login,
+  verifyEmailOtp,
+  resendVerificationOtp,
+  getProfile,
+  updateProfile,
+  getPublicProfile,
+  sendOTP,
+  verifyOTP
+} from '../controllers/authController.js';
 import { protect } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -7,6 +17,8 @@ const router = express.Router();
 // Public routes
 router.post('/register', register);
 router.post('/login', login);
+router.post('/verify-email-otp', verifyEmailOtp);
+router.post('/resend-verification-otp', resendVerificationOtp);
 
 // Protected routes
 router.get('/profile', protect, getProfile);

@@ -3,24 +3,29 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Mail, Lock, ArrowRight, Search } from 'lucide-react';
 import axios from 'axios';
 import API_URL from '../utils/api';
+import { extractAuthError } from '../utils/authError';
 
 export default function LoginWorker() {
   const [formData, setFormData] = useState({ email: '', password: '' });
   const [error, setError] = useState('');
+  const [unverifiedEmail, setUnverifiedEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setUnverifiedEmail('');
     setLoading(true);
     try {
       const res = await axios.post(`${API_URL}/api/auth/login`, formData);
       localStorage.setItem('token', res.data.token);
       window.location.href = '/dashboard';
     } catch (err) {
-      const message = err.response?.data?.error || err.response?.data?.message || 'Login failed. Check your credentials.';
-      setError(message);
+      if (err.response?.data?.requiresVerification) {
+        setUnverifiedEmail(err.response.data.email || formData.email.trim());
+      }
+      setError(extractAuthError(err, 'Login failed. Check your credentials.'));
     } finally {
       setLoading(false);
     }
@@ -45,8 +50,16 @@ export default function LoginWorker() {
         </div>
 
         {error && (
-          <div className="bg-red-50 text-red-500 p-3 rounded-xl text-sm text-center border border-red-100 mb-6">
-            {error}
+          <div className="bg-red-50 text-red-500 p-3 rounded-xl text-sm text-center border border-red-100 mb-6 space-y-2">
+            <div>{error}</div>
+            {unverifiedEmail && (
+              <Link
+                to={`/verify-email?email=${encodeURIComponent(unverifiedEmail)}&redirect=/dashboard`}
+                className="inline-block font-bold text-emerald-700 hover:underline"
+              >
+                Verify Email with OTP →
+              </Link>
+            )}
           </div>
         )}
 

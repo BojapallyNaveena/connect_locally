@@ -1,7 +1,9 @@
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { User } from '../models/index.js';
 import { getJwtSecret } from '../config/jwt.js';
+import { createSupabaseClient } from '../config/supabase.js';
 import { generateEmbedding, userToEmbedText } from '../rag/embeddings.js';
 import { addItem } from '../rag/vectorStore.js';
 
@@ -40,8 +42,47 @@ const formatAuthUser = (user) => ({
   id: user.id,
   name: user.name,
   email: user.email,
-  role: user.role
+  role: user.role,
+  isEmailVerified: user.isEmailVerified
 });
+
+const classifyOtpError = (err) => {
+  const msg = err?.message || '';
+  const code = err?.code || '';
+  if (/expired/i.test(msg) && /invalid/i.test(msg)) {
+    return {
+      status: 400,
+      code: 'OTP_INVALID_OR_EXPIRED',
+      message: 'Invalid or expired 6-digit OTP code. Please check your code or click Resend OTP.'
+    };
+  }
+  if (code === 'otp_expired' || /expired/i.test(msg)) {
+    return {
+      status: 400,
+      code: 'OTP_EXPIRED',
+      message: 'This OTP has expired. Please click Resend OTP to receive a new code.'
+    };
+  }
+  if (/invalid|token|mismatch/i.test(msg)) {
+    return {
+      status: 400,
+      code: 'OTP_INVALID',
+      message: 'Invalid 6-digit OTP code. Please check your inbox and try again.'
+    };
+  }
+  if (/rate|limit|security purposes/i.test(msg) || err?.status === 429) {
+    return {
+      status: 429,
+      code: 'OTP_RATE_LIMITED',
+      message: msg || 'Please wait before requesting another OTP.'
+    };
+  }
+  return {
+    status: 400,
+    code: 'OTP_ERROR',
+    message: msg || 'Email OTP verification failed.'
+  };
+};
 
 export const register = async (req, res) => {
   try {
@@ -55,50 +96,204 @@ export const register = async (req, res) => {
       return res.status(400).json({ message: 'Password must be at least 6 characters' });
     }
 
+    const supabaseClient = createSupabaseClient();
+    if (!supabaseClient) {
+      return res.status(500).json({ message: 'Supabase Auth is not configured on the server' });
+    }
+
     // Check if user exists
-    const existingUser = await User.findOne({ where: { email } });
-    if (existingUser) {
-      return res.status(400).json({ message: 'User already exists' });
+    let user = await User.findOne({ where: { email } });
+    if (user && user.isEmailVerified) {
+      return res.status(400).json({ message: 'User already exists. Please sign in.' });
     }
 
     // Hash password
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
-
     const safeRole = ALLOWED_ROLES.has(role) ? role : 'worker';
 
-    // Create user
-    const newUser = await User.create({
-      name: name.trim(),
-      email,
-      password: hashedPassword,
-      role: safeRole,
-      skills: skills || [],
-      lat: location?.coordinates?.[1] || null,
-      lng: location?.coordinates?.[0] || null
-    });
+    if (user) {
+      // Unverified account retrying registration: update details and resend signup OTP
+      user.name = name.trim();
+      user.password = hashedPassword;
+      user.role = safeRole;
+      if (skills) user.skills = skills;
+      await user.save();
 
-    // Auto-index the new user for RAG
-    await indexUserForRag(newUser);
+      const { error: resendErr } = await supabaseClient.auth.resend({
+        type: 'signup',
+        email
+      });
 
-    // Create token
-    const token = signUserToken(newUser);
+      if (resendErr) {
+        const mapped = classifyOtpError(resendErr);
+        return res.status(mapped.status).json({ message: mapped.message, code: mapped.code });
+      }
+    } else {
+      const { data: authData, error: signUpErr } = await supabaseClient.auth.signUp({
+        email,
+        password,
+        options: {
+          data: {
+            name: name.trim(),
+            role: safeRole
+          }
+        }
+      });
 
-    res.status(201).json({
-      message: 'User registered successfully',
-      token,
-      user: formatAuthUser(newUser)
+      if (signUpErr) {
+        const mapped = classifyOtpError(signUpErr);
+        return res.status(mapped.status).json({ message: mapped.message, code: mapped.code });
+      }
+
+      // If Supabase already has an unconfirmed auth user (empty identities), resend signup OTP
+      if (Array.isArray(authData?.user?.identities) && authData.user.identities.length === 0) {
+        const { error: resendErr } = await supabaseClient.auth.resend({
+          type: 'signup',
+          email
+        });
+        if (resendErr) {
+          const mapped = classifyOtpError(resendErr);
+          return res.status(mapped.status).json({ message: mapped.message, code: mapped.code });
+        }
+      }
+
+      user = await User.create({
+        name: name.trim(),
+        email,
+        password: hashedPassword,
+        role: safeRole,
+        skills: skills || [],
+        lat: location?.coordinates?.[1] || null,
+        lng: location?.coordinates?.[0] || null,
+        isEmailVerified: false
+      });
+    }
+
+    return res.status(201).json({
+      message: 'Verification OTP sent to your email. Please enter the 6-digit code to activate your account.',
+      requiresVerification: true,
+      email: user.email,
+      role: user.role
     });
   } catch (error) {
     console.error('Registration error detailed:', error);
     const isValidation =
       error.name === 'SequelizeValidationError' || error.name === 'SequelizeUniqueConstraintError';
-    res.status(isValidation ? 400 : 500).json({ 
+    return res.status(isValidation ? 400 : 500).json({ 
       message: isValidation
         ? error.errors?.[0]?.message || 'Invalid registration data'
         : 'Server error during registration',
       error: error.message,
       stack: process.env.NODE_ENV === 'development' ? error.stack : undefined
+    });
+  }
+};
+
+export const verifyEmailOtp = async (req, res) => {
+  try {
+    const email = req.body.email?.trim().toLowerCase();
+    const otp = req.body.otp?.toString().trim();
+
+    if (!email || !otp || !/^\d{6}$/.test(otp)) {
+      return res.status(400).json({
+        message: 'Please enter a valid email and 6-digit OTP code.',
+        code: 'OTP_INVALID'
+      });
+    }
+
+    const supabaseClient = createSupabaseClient();
+    if (!supabaseClient) {
+      return res.status(500).json({ message: 'Supabase Auth is not configured on the server' });
+    }
+
+    const { data, error } = await supabaseClient.auth.verifyOtp({
+      email,
+      token: otp,
+      type: 'signup'
+    });
+
+    if (error || !data?.user?.email) {
+      const mapped = classifyOtpError(error || { message: 'Invalid OTP' });
+      return res.status(mapped.status).json({ message: mapped.message, code: mapped.code });
+    }
+
+    const verifiedEmail = data.user.email.toLowerCase();
+    let user = await User.findOne({ where: { email: verifiedEmail } });
+
+    if (!user) {
+      const meta = data.user.user_metadata || {};
+      const randomSecret = crypto.randomBytes(32).toString('hex');
+      const salt = await bcrypt.genSalt(10);
+      const hashedPassword = await bcrypt.hash(randomSecret, salt);
+      const safeRole = ALLOWED_ROLES.has(meta.role) ? meta.role : 'worker';
+
+      user = await User.create({
+        name: meta.name || verifiedEmail.split('@')[0],
+        email: verifiedEmail,
+        password: hashedPassword,
+        role: safeRole,
+        skills: [],
+        isEmailVerified: true
+      });
+    } else if (!user.isEmailVerified) {
+      user.isEmailVerified = true;
+      await user.save();
+    }
+
+    await indexUserForRag(user);
+
+    const token = signUserToken(user);
+
+    return res.status(200).json({
+      message: 'Email verified successfully!',
+      token,
+      user: formatAuthUser(user)
+    });
+  } catch (error) {
+    console.error('Email OTP verification error:', error);
+    return res.status(500).json({
+      message: 'Server error during OTP verification',
+      error: error.message
+    });
+  }
+};
+
+export const resendVerificationOtp = async (req, res) => {
+  try {
+    const email = req.body.email?.trim().toLowerCase();
+    if (!email) {
+      return res.status(400).json({ message: 'Email address is required' });
+    }
+
+    const user = await User.findOne({ where: { email } });
+    if (user?.isEmailVerified) {
+      return res.status(400).json({ message: 'This email is already verified. Please sign in.' });
+    }
+
+    const supabaseClient = createSupabaseClient();
+    if (!supabaseClient) {
+      return res.status(500).json({ message: 'Supabase Auth is not configured on the server' });
+    }
+
+    const { error } = await supabaseClient.auth.resend({
+      type: 'signup',
+      email
+    });
+
+    if (error) {
+      const mapped = classifyOtpError(error);
+      return res.status(mapped.status).json({ message: mapped.message, code: mapped.code });
+    }
+
+    return res.status(200).json({
+      message: 'A new 6-digit OTP has been sent to your email.'
+    });
+  } catch (error) {
+    console.error('Resend OTP error:', error);
+    return res.status(500).json({
+      message: 'Server error while resending OTP',
+      error: error.message
     });
   }
 };
@@ -122,6 +317,15 @@ export const login = async (req, res) => {
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
       return res.status(400).json({ message: 'Invalid credentials' });
+    }
+
+    // Block unverified users from logging in
+    if (!user.isEmailVerified) {
+      return res.status(403).json({
+        message: 'Your email is not verified yet. Please verify with the 6-digit OTP sent to your email.',
+        requiresVerification: true,
+        email: user.email
+      });
     }
 
     // Create token

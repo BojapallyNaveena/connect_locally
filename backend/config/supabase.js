@@ -9,7 +9,17 @@ const supabaseKey =
   process.env.SUPABASE_PUBLISHABLE_KEY ||
   process.env.SUPABASE_ANON_KEY;
 
-export const supabase =
-  supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
+const clientOptions = {
+  auth: {
+    autoRefreshToken: false,
+    persistSession: false,
+    detectSessionInUrl: false
+  }
+};
+
+export const createSupabaseClient = () =>
+  supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey, clientOptions) : null;
+
+export const supabase = createSupabaseClient();
 
 export default supabase;

@@ -81,26 +81,66 @@ export default function Profile() {
   const [otp, setOtp] = useState('');
   const [verifying, setVerifying] = useState(false);
   const [verifyType, setVerifyType] = useState('aadhar');
+  const [modalError, setModalError] = useState('');
+  const [modalSuccess, setModalSuccess] = useState('');
+  const [otpCooldown, setOtpCooldown] = useState(0);
+
+  useEffect(() => {
+    if (otpCooldown <= 0) return undefined;
+    const timer = setTimeout(() => setOtpCooldown((prev) => Math.max(0, prev - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [otpCooldown]);
 
   const startAadharVerify = async () => {
-    if (verifyType === 'aadhar' && aadharNum.length !== 12) return alert("Please enter a valid 12-digit Aadhaar Number");
+    setModalError('');
+    setModalSuccess('');
+    const cleanAadhar = aadharNum.replace(/\D/g, '');
+    if (verifyType === 'aadhar' && cleanAadhar.length !== 12) {
+      setModalError('Please enter a valid 12-digit Aadhaar Number');
+      return;
+    }
     setVerifying(true);
     try {
-      await axios.post(`${API_URL}/api/auth/send-otp`, { type: verifyType }, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await axios.post(
+        `${API_URL}/api/auth/send-otp`,
+        { type: verifyType, aadharNumber: cleanAadhar },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      setModalSuccess(res.data.message || `6-digit OTP sent to ${user?.email}`);
+      setOtp('');
       setAadharStep(2);
-    } catch (err) { alert("Failed to send OTP"); }
-    finally { setVerifying(false); }
+      setOtpCooldown(60);
+    } catch (err) {
+      setModalError(err.response?.data?.message || 'Failed to send OTP to your email');
+    } finally {
+      setVerifying(false);
+    }
   };
 
   const confirmAadharVerify = async () => {
+    setModalError('');
+    setModalSuccess('');
+    const cleanOtp = otp.replace(/\D/g, '');
+    if (cleanOtp.length !== 6) {
+      setModalError('Please enter the 6-digit OTP sent to your email.');
+      return;
+    }
     setVerifying(true);
     try {
-      await axios.post(`${API_URL}/api/auth/verify-otp`, { otp, type: verifyType }, { headers: { Authorization: `Bearer ${token}` } });
+      const cleanAadhar = aadharNum.replace(/\D/g, '');
+      await axios.post(
+        `${API_URL}/api/auth/verify-otp`,
+        { otp: cleanOtp, type: verifyType, aadharNumber: cleanAadhar },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
       setShowAadharModal(false);
-      alert(`${verifyType.charAt(0).toUpperCase() + verifyType.slice(1)} Verified Successfully! ✅`);
+      alert(`${verifyType === 'aadhar' ? 'Aadhaar' : verifyType.charAt(0).toUpperCase() + verifyType.slice(1)} Verified Successfully! ✅`);
       fetchProfile();
-    } catch (err) { alert("Invalid OTP"); }
-    finally { setVerifying(false); }
+    } catch (err) {
+      setModalError(err.response?.data?.message || 'Invalid or expired OTP');
+    } finally {
+      setVerifying(false);
+    }
   };
 
   if (loading) return (
@@ -124,36 +164,61 @@ export default function Profile() {
                 <button onClick={() => setShowAadharModal(false)} className="p-2 hover:bg-slate-100 dark:hover:bg-white/5 rounded-full dark:text-white"><X size={20}/></button>
               </div>
               
+              {modalError && (
+                <div className="mb-4 p-3 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 text-xs font-semibold text-red-600 dark:text-red-300 text-center">
+                  {modalError}
+                </div>
+              )}
+              {modalSuccess && (
+                <div className="mb-4 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 text-xs font-semibold text-emerald-700 dark:text-emerald-300 text-center">
+                  {modalSuccess}
+                </div>
+              )}
+
               {aadharStep === 1 ? (
                 <div className="space-y-6">
                   <div className="p-4 bg-blue-50 dark:bg-blue-500/10 rounded-2xl border border-blue-100 dark:border-blue-500/20">
                     <p className="text-xs text-blue-700 dark:text-blue-300 font-bold leading-relaxed">
                       {verifyType === 'aadhar' 
-                        ? "Enter your 12-digit Aadhaar number. A 6-digit OTP will be sent to your linked mobile number."
-                        : `We will send a 6-digit verification code to your ${verifyType}.`}
+                        ? `Enter your 12-digit Aadhaar number. A 6-digit OTP will be sent to your email (${user?.email}).`
+                        : verifyType === 'email'
+                          ? `We will send a 6-digit verification code to ${user?.email}.`
+                          : `We will send a 6-digit verification code to your ${verifyType}.`}
                     </p>
                   </div>
                   {verifyType === 'aadhar' && (
                     <input 
-                      type="text" placeholder="XXXX XXXX XXXX" maxLength={12} value={aadharNum} onChange={e => setAadharNum(e.target.value)}
+                      type="text" inputMode="numeric" placeholder="XXXX XXXX XXXX" maxLength={12} value={aadharNum} onChange={e => setAadharNum(e.target.value.replace(/\D/g, '').slice(0, 12))}
                       className="w-full p-4 bg-slate-50 dark:bg-white/5 border-none rounded-2xl outline-none focus:ring-2 focus:ring-violet-500 text-lg font-bold tracking-widest text-center dark:text-white"
                     />
                   )}
-                  <button onClick={startAadharVerify} disabled={verifying} className="w-full py-4 bg-violet-600 text-white rounded-2xl font-black shadow-xl shadow-violet-600/20 active:scale-95 transition-all">
-                    {verifying ? 'Sending OTP...' : 'Get OTP'}
+                  <button onClick={startAadharVerify} disabled={verifying} className="w-full py-4 bg-violet-600 text-white rounded-2xl font-black shadow-xl shadow-violet-600/20 active:scale-95 transition-all disabled:opacity-50">
+                    {verifying ? 'Sending OTP...' : 'Send OTP to Email'}
                   </button>
                 </div>
               ) : (
                 <div className="space-y-6">
-                  <p className="text-center text-sm font-bold text-slate-500">Enter the OTP sent to your {verifyType}</p>
+                  <p className="text-center text-sm font-bold text-slate-500">
+                    Enter the 6-digit OTP sent to {verifyType === 'phone' ? 'your phone' : user?.email}
+                  </p>
                   <input 
-                    type="text" placeholder="000000" maxLength={6} value={otp} onChange={e => setOtp(e.target.value)}
+                    type="text" inputMode="numeric" placeholder="000000" maxLength={6} value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                     className="w-full p-4 bg-slate-50 dark:bg-white/5 border-none rounded-2xl outline-none focus:ring-2 focus:ring-violet-500 text-2xl font-black tracking-[1em] text-center dark:text-white"
                   />
-                  <button onClick={confirmAadharVerify} disabled={verifying} className="w-full py-4 bg-green-600 text-white rounded-2xl font-black shadow-xl shadow-green-600/20 active:scale-95 transition-all">
+                  <button onClick={confirmAadharVerify} disabled={verifying || otp.length !== 6} className="w-full py-4 bg-green-600 text-white rounded-2xl font-black shadow-xl shadow-green-600/20 active:scale-95 transition-all disabled:opacity-50">
                     {verifying ? 'Verifying...' : 'Verify Now'}
                   </button>
-                  <button onClick={() => setAadharStep(1)} className="w-full text-xs font-bold text-slate-400">Back</button>
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <button onClick={() => { setAadharStep(1); setModalError(''); }} className="text-slate-400 hover:text-slate-600">Back</button>
+                    <button
+                      type="button"
+                      onClick={startAadharVerify}
+                      disabled={otpCooldown > 0 || verifying}
+                      className="text-violet-600 hover:text-violet-700 disabled:text-slate-400"
+                    >
+                      {otpCooldown > 0 ? `Resend OTP in ${otpCooldown}s` : 'Resend OTP'}
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -318,7 +383,7 @@ export default function Profile() {
                         </div>
                         {!user.isAadharVerified && (
                           <button 
-                            onClick={() => { setVerifyType('aadhar'); setShowAadharModal(true); setAadharStep(1); }} 
+                            onClick={() => { setVerifyType('aadhar'); setShowAadharModal(true); setAadharStep(1); setModalError(''); setModalSuccess(''); }} 
                             className="px-4 py-1.5 bg-violet-600 hover:bg-violet-700 text-white text-[10px] font-black rounded-lg shadow-lg shadow-violet-600/20 transition-all uppercase"
                           >
                             Verify Now
@@ -333,7 +398,7 @@ export default function Profile() {
                           <span className="text-sm font-bold text-slate-700 dark:text-slate-300">Email {user.isEmailVerified ? 'Verified' : 'Pending'}</span>
                         </div>
                         {!user.isEmailVerified && (
-                          <button onClick={() => { setVerifyType('email'); setShowAadharModal(true); setAadharStep(1); }} className="px-3 py-1 bg-blue-500 text-white text-[9px] font-black rounded-lg uppercase">Verify</button>
+                          <button onClick={() => { setVerifyType('email'); setShowAadharModal(true); setAadharStep(1); setModalError(''); setModalSuccess(''); }} className="px-3 py-1 bg-blue-500 text-white text-[9px] font-black rounded-lg uppercase">Verify</button>
                         )}
                       </li>
                       <li className="flex items-center justify-between group">
@@ -344,7 +409,7 @@ export default function Profile() {
                           <span className="text-sm font-bold text-slate-700 dark:text-slate-300">{user.phoneNumber || 'Phone Not Added'}</span>
                         </div>
                         {!user.isPhoneVerified && user.phoneNumber && (
-                          <button onClick={() => { setVerifyType('phone'); setShowAadharModal(true); setAadharStep(1); }} className="px-3 py-1 bg-green-500 text-white text-[9px] font-black rounded-lg uppercase">Verify</button>
+                          <button onClick={() => { setVerifyType('phone'); setShowAadharModal(true); setAadharStep(1); setModalError(''); setModalSuccess(''); }} className="px-3 py-1 bg-green-500 text-white text-[9px] font-black rounded-lg uppercase">Verify</button>
                         )}
                       </li>
                     </ul>

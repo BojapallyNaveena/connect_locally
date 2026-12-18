@@ -487,35 +487,115 @@ export const getPublicProfile = async (req, res) => {
 
 export const sendOTP = async (req, res) => {
   try {
-    const { type } = req.body;
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const { type, aadharNumber } = req.body;
     const user = await User.findByPk(req.user.id);
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    if (type === 'aadhar' || type === 'email') {
+      if (type === 'aadhar') {
+        const cleanAadhar = aadharNumber?.toString().replace(/\s+/g, '');
+        if (!cleanAadhar || !/^\d{12}$/.test(cleanAadhar)) {
+          return res.status(400).json({ message: 'Please enter a valid 12-digit Aadhaar number' });
+        }
+      }
+
+      const supabaseClient = createSupabaseClient();
+      if (!supabaseClient) {
+        return res.status(500).json({ message: 'Supabase Auth is not configured on the server' });
+      }
+
+      const { error } = await supabaseClient.auth.signInWithOtp({
+        email: user.email,
+        options: {
+          shouldCreateUser: true
+        }
+      });
+
+      if (error) {
+        const mapped = classifyOtpError(error);
+        return res.status(mapped.status).json({ message: mapped.message, code: mapped.code });
+      }
+
+      return res.status(200).json({
+        message: `A 6-digit verification OTP has been sent to ${user.email}`,
+        email: user.email
+      });
+    }
+
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
     user.otp = otp;
     await user.save();
     console.log(`[VERIFICATION] OTP for ${user.name}: ${otp}`);
-    res.status(200).json({ message: 'OTP sent successfully' });
+    return res.status(200).json({ message: 'OTP sent successfully' });
   } catch (err) {
-    res.status(500).json({ message: 'Server error' });
+    console.error('Send OTP error:', err);
+    return res.status(500).json({ message: 'Server error while sending OTP' });
   }
 };
 
 export const verifyOTP = async (req, res) => {
   try {
-    const { otp, type } = req.body;
+    const { type, aadharNumber } = req.body;
+    const otp = req.body.otp?.toString().trim();
     const user = await User.findByPk(req.user.id);
-    
-    // DEMO MODE: Allow 123456 as a universal OTP
-    if (user.otp === otp || otp === '123456') {
-      if (type === 'phone') user.isPhoneVerified = true;
-      if (type === 'email') user.isEmailVerified = true;
-      if (type === 'aadhar') user.isAadharVerified = true;
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    if (type === 'aadhar' || type === 'email') {
+      if (!otp || !/^\d{6}$/.test(otp)) {
+        return res.status(400).json({
+          message: 'Please enter the 6-digit OTP sent to your email.',
+          code: 'OTP_INVALID'
+        });
+      }
+
+      const supabaseClient = createSupabaseClient();
+      if (!supabaseClient) {
+        return res.status(500).json({ message: 'Supabase Auth is not configured on the server' });
+      }
+
+      const { error } = await supabaseClient.auth.verifyOtp({
+        email: user.email,
+        token: otp,
+        type: 'email'
+      });
+
+      if (error) {
+        const mapped = classifyOtpError(error);
+        return res.status(mapped.status).json({ message: mapped.message, code: mapped.code });
+      }
+
+      if (type === 'aadhar') {
+        const cleanAadhar = aadharNumber?.toString().replace(/\s+/g, '');
+        if (cleanAadhar && /^\d{12}$/.test(cleanAadhar)) {
+          user.aadharNumber = cleanAadhar;
+        }
+        user.isAadharVerified = true;
+      } else {
+        user.isEmailVerified = true;
+      }
       user.otp = null;
       await user.save();
-      res.status(200).json({ message: 'Verified successfully' });
-    } else {
-      res.status(400).json({ message: 'Invalid OTP' });
+
+      return res.status(200).json({
+        message: `${type === 'aadhar' ? 'Aadhaar' : 'Email'} verified successfully`,
+        user: formatAuthUser(user)
+      });
     }
+
+    if (user.otp && user.otp === otp) {
+      if (type === 'phone') user.isPhoneVerified = true;
+      user.otp = null;
+      await user.save();
+      return res.status(200).json({ message: 'Verified successfully' });
+    }
+
+    return res.status(400).json({ message: 'Invalid OTP' });
   } catch (err) {
-    res.status(500).json({ message: 'Server error' });
+    console.error('Verify OTP error:', err);
+    return res.status(500).json({ message: 'Server error during OTP verification' });
   }
 };

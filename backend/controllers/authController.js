@@ -87,12 +87,12 @@ const classifyOtpError = (err) => {
 const getRedirectUrl = (req) => {
   const origin = req.headers.origin;
   if (origin && /^https?:\/\/(localhost|127\.0\.0\.1|[\w.-]+\.vercel\.app)(:\d+)?$/i.test(origin)) {
-    return `${origin}/login`;
+    return `${origin}/verify-email`;
   }
   if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
-    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}/login`;
+    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}/verify-email`;
   }
-  return 'http://localhost:5173/login';
+  return 'http://localhost:5173/verify-email';
 };
 
 export const register = async (req, res) => {
@@ -212,35 +212,62 @@ export const verifyEmailOtp = async (req, res) => {
   try {
     const email = req.body.email?.trim().toLowerCase();
     const otp = req.body.otp?.toString().trim();
-
-    if (!email || !otp || !/^\d{6}$/.test(otp)) {
-      return res.status(400).json({
-        message: 'Please enter a valid email and 6-digit OTP code.',
-        code: 'OTP_INVALID'
-      });
-    }
+    const tokenHash = req.body.tokenHash?.toString().trim();
+    const accessToken = req.body.accessToken?.toString().trim();
 
     const supabaseClient = createSupabaseClient();
     if (!supabaseClient) {
       return res.status(500).json({ message: 'Supabase Auth is not configured on the server' });
     }
 
-    const { data, error } = await supabaseClient.auth.verifyOtp({
-      email,
-      token: otp,
-      type: 'signup'
-    });
+    let verifiedSupaUser = null;
 
-    if (error || !data?.user?.email) {
-      const mapped = classifyOtpError(error || { message: 'Invalid OTP' });
-      return res.status(mapped.status).json({ message: mapped.message, code: mapped.code });
+    if (accessToken) {
+      const { data, error } = await supabaseClient.auth.getUser(accessToken);
+      if (error || !data?.user?.email) {
+        const mapped = classifyOtpError(error || { message: 'Invalid verification session' });
+        return res.status(mapped.status).json({ message: mapped.message, code: mapped.code });
+      }
+      if (!data.user.email_confirmed_at && !data.user.confirmed_at) {
+        return res.status(400).json({ message: 'Email address is not confirmed yet.' });
+      }
+      verifiedSupaUser = data.user;
+    } else if (tokenHash) {
+      const { data, error } = await supabaseClient.auth.verifyOtp({
+        token_hash: tokenHash,
+        type: 'signup'
+      });
+      if (error || !data?.user?.email) {
+        const mapped = classifyOtpError(error || { message: 'Invalid verification link' });
+        return res.status(mapped.status).json({ message: mapped.message, code: mapped.code });
+      }
+      verifiedSupaUser = data.user;
+    } else {
+      if (!email || !otp || !/^\d{6}$/.test(otp)) {
+        return res.status(400).json({
+          message: 'Please enter a valid email and 6-digit OTP code.',
+          code: 'OTP_INVALID'
+        });
+      }
+
+      const { data, error } = await supabaseClient.auth.verifyOtp({
+        email,
+        token: otp,
+        type: 'signup'
+      });
+
+      if (error || !data?.user?.email) {
+        const mapped = classifyOtpError(error || { message: 'Invalid OTP' });
+        return res.status(mapped.status).json({ message: mapped.message, code: mapped.code });
+      }
+      verifiedSupaUser = data.user;
     }
 
-    const verifiedEmail = data.user.email.toLowerCase();
+    const verifiedEmail = verifiedSupaUser.email.toLowerCase();
     let user = await User.findOne({ where: { email: verifiedEmail } });
 
     if (!user) {
-      const meta = data.user.user_metadata || {};
+      const meta = verifiedSupaUser.user_metadata || {};
       const randomSecret = crypto.randomBytes(32).toString('hex');
       const salt = await bcrypt.genSalt(10);
       const hashedPassword = await bcrypt.hash(randomSecret, salt);

@@ -31,6 +31,50 @@ export default function VerifyEmail() {
     return () => clearTimeout(timer);
   }, [cooldown]);
 
+  // Also complete verification automatically if user clicked Supabase's default confirmation link
+  useEffect(() => {
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const accessToken = hashParams.get('access_token');
+    const tokenHash = searchParams.get('token_hash');
+    const urlError =
+      hashParams.get('error_description') ||
+      hashParams.get('error') ||
+      searchParams.get('error_description') ||
+      searchParams.get('error');
+
+    if (urlError) {
+      setError(urlError.replace(/\+/g, ' '));
+      return;
+    }
+
+    if (!accessToken && !tokenHash) return;
+
+    const completeLinkVerification = async () => {
+      setLoading(true);
+      setError('');
+      try {
+        const res = await axios.post(`${API_URL}/api/auth/verify-email-otp`, {
+          accessToken,
+          tokenHash
+        });
+        localStorage.setItem('token', res.data.token);
+        setSuccess('Email verified successfully! Redirecting to your account...');
+        const roleTarget =
+          redirectTarget ||
+          (res.data.user?.role === 'employer' ? '/post-job' : '/jobs');
+        setTimeout(() => {
+          window.location.href = roleTarget;
+        }, 900);
+      } catch (err) {
+        setError(extractAuthError(err, 'Email verification failed. Please request a new confirmation email.'));
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    completeLinkVerification();
+  }, [redirectTarget, searchParams]);
+
   const handleOtpChange = (e) => {
     const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 6);
     setOtp(digitsOnly);
@@ -128,7 +172,7 @@ export default function VerifyEmail() {
             Verify Your Email
           </h2>
           <p className="mt-2 text-center text-sm text-slate-500">
-            Enter the 6-digit verification code sent to your inbox
+            Enter the 6-digit verification code or click the confirmation link sent to your inbox
           </p>
         </div>
 

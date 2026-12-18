@@ -3,7 +3,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const INDEX_PATH = path.join(__dirname, '../rag_index/index.json');
+const BUNDLED_INDEX_PATH = path.join(__dirname, '../rag_index/index.json');
+const INDEX_PATH = process.env.VERCEL ? '/tmp/rag_index.json' : BUNDLED_INDEX_PATH;
 
 // Ensure directory exists
 const ensureDir = () => {
@@ -11,11 +12,14 @@ const ensureDir = () => {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 };
 
-// Load index from disk
+// Load index from disk (prefer writable runtime index, fall back to bundled index)
 const loadIndex = () => {
   try {
     if (fs.existsSync(INDEX_PATH)) {
       return JSON.parse(fs.readFileSync(INDEX_PATH, 'utf-8'));
+    }
+    if (INDEX_PATH !== BUNDLED_INDEX_PATH && fs.existsSync(BUNDLED_INDEX_PATH)) {
+      return JSON.parse(fs.readFileSync(BUNDLED_INDEX_PATH, 'utf-8'));
     }
   } catch (e) {
     console.error('[VectorStore] Failed to load index:', e.message);

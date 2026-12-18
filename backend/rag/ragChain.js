@@ -1,8 +1,158 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { generateEmbedding } from './embeddings.js';
 import { querySimilar, indexSize } from './vectorStore.js';
+import { Job, User } from '../models/index.js';
 
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+const getGenAI = () =>
+  process.env.GEMINI_API_KEY ? new GoogleGenerativeAI(process.env.GEMINI_API_KEY) : null;
+
+const STOP_WORDS = new Set([
+  'a', 'an', 'the', 'in', 'on', 'at', 'for', 'to', 'of', 'and', 'or', 'is', 'are',
+  'find', 'search', 'show', 'me', 'my', 'near', 'nearby', 'this', 'week', 'today',
+  'now', 'needed', 'need', 'looking', 'want', 'available', 'skilled', 'urgent', 'with',
+  'jobs', 'job', 'work', 'workers', 'worker', 'people', 'local', 'please', 'help'
+]);
+
+const extractKeywords = (text) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 1 && !STOP_WORDS.has(w));
+
+const formatMatchesAnswer = (userQuery, jobs, users, note = '') => {
+  if (jobs.length === 0 && users.length === 0) {
+    return `🤖 **NOVARA AI**\n\nI searched the database for **"${userQuery}"** but didn't find matching open jobs or workers yet.\n\nTry posting a job or searching categories like **Delivery**, **Tutoring**, **Cleaning**, or **Poster Design**.${note}`;
+  }
+
+  let out = `🔍 **NOVARA AI Results for: "${userQuery}"**\n\n`;
+
+  if (jobs.length > 0) {
+    out += `**📋 Matching Jobs (${jobs.length} found):**\n\n`;
+    jobs.slice(0, 5).forEach((j, i) => {
+      out += `**${i + 1}. ${j.title}**\n`;
+      out += `📍 ${j.address}\n`;
+      out += `💰 ₹${j.paymentAmount} (${j.paymentMode}) · ⚡ ${j.urgency} urgency\n`;
+      out += `🏷️ ${j.category} · Posted by ${j.postedBy || 'Employer'}\n`;
+      if (j.description) out += `📝 ${j.description}\n`;
+      out += `\n`;
+    });
+  }
+
+  if (users.length > 0) {
+    out += `**👥 Matching Workers (${users.length} found):**\n\n`;
+    users.slice(0, 3).forEach((u, i) => {
+      out += `**${i + 1}. ${u.name}** (${u.role})\n`;
+      out += `⭐ ${u.rating || 0} rating · ${u.availability !== false ? '✅ Available' : '❌ Busy'}\n`;
+      if (u.skills && (!Array.isArray(u.skills) || u.skills.length > 0)) {
+        out += `🛠️ Skills: ${Array.isArray(u.skills) ? u.skills.join(', ') : u.skills}\n`;
+      }
+      out += `\n`;
+    });
+  }
+
+  out += `👉 Go to the **Jobs page** to apply or post a job!${note}`;
+  return out;
+};
+
+const keywordDatabaseFallback = async (userQuery, totalIndexed) => {
+  const keywords = extractKeywords(userQuery);
+  const wantsWorkers = /\b(worker|workers|tutor|tutors|plumber|electrician|helper|hire|candidate)\b/i.test(userQuery);
+  const wantsJobs = /\b(job|jobs|work|delivery|cleaning|design|photography|tutoring)\b/i.test(userQuery) || !wantsWorkers;
+
+  let matchedJobs = [];
+  let matchedUsers = [];
+
+  try {
+    const [dbJobs, dbUsers] = await Promise.all([
+      Job.findAll({
+        where: { status: 'Open' },
+        include: [{ model: User, as: 'postedBy', attributes: ['name', 'rating'] }],
+        order: [['createdAt', 'DESC']],
+        limit: 100
+      }),
+      User.findAll({
+        attributes: ['id', 'name', 'role', 'skills', 'rating', 'reviewsCount', 'address', 'availability', 'bio'],
+        limit: 100
+      })
+    ]);
+
+    const scoreMatch = (haystack) => {
+      if (keywords.length === 0) return 1;
+      const lower = haystack.toLowerCase();
+      return keywords.reduce((acc, kw) => (lower.includes(kw) ? acc + 1 : acc), 0);
+    };
+
+    if (wantsJobs) {
+      matchedJobs = dbJobs
+        .map((j) => {
+          const obj = j.toJSON();
+          const text = `${obj.title} ${obj.category} ${obj.description} ${obj.address} ${obj.urgency}`;
+          return {
+            score: scoreMatch(text),
+            meta: {
+              id: obj.id,
+              type: 'job',
+              title: obj.title,
+              category: obj.category,
+              address: obj.address,
+              paymentAmount: obj.paymentAmount,
+              paymentMode: obj.paymentMode,
+              urgency: obj.urgency,
+              status: obj.status,
+              postedBy: obj.postedBy?.name || 'Employer',
+              description: obj.description?.slice(0, 200)
+            }
+          };
+        })
+        .filter((item) => item.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 5)
+        .map((item) => item.meta);
+    }
+
+    if (wantsWorkers || matchedJobs.length === 0) {
+      matchedUsers = dbUsers
+        .map((u) => {
+          const obj = u.toJSON();
+          const skillsText = Array.isArray(obj.skills) ? obj.skills.join(' ') : obj.skills || '';
+          const text = `${obj.name} ${obj.role} ${skillsText} ${obj.address || ''} ${obj.bio || ''}`;
+          return {
+            score: scoreMatch(text),
+            meta: {
+              id: obj.id,
+              type: 'user',
+              name: obj.name,
+              role: obj.role,
+              skills: obj.skills,
+              rating: obj.rating,
+              reviewsCount: obj.reviewsCount,
+              address: obj.address,
+              availability: obj.availability
+            }
+          };
+        })
+        .filter((item) => item.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 3)
+        .map((item) => item.meta);
+    }
+  } catch (dbErr) {
+    console.error('[NOVARA AI] DB keyword fallback failed:', dbErr.message);
+  }
+
+  const sources = [...matchedJobs, ...matchedUsers];
+  const note = process.env.GEMINI_API_KEY
+    ? ''
+    : '\n\n💡 *Running in instant database search mode — add `GEMINI_API_KEY` in Vercel Environment Variables for full Gemini conversational AI.*';
+
+  return {
+    answer: formatMatchesAnswer(userQuery, matchedJobs, matchedUsers, note),
+    sources,
+    totalIndexed,
+    queryProcessed: userQuery
+  };
+};
 
 const SYSTEM_PROMPT = `You are NOVARA AI, a smart hyperlocal job assistant for HyperLocal Connect — a platform that connects local workers with job opportunities and helps find skilled people.
 
@@ -55,8 +205,9 @@ Provide a warm, polite, and brief response (e.g., greeting them back, saying "my
 
     const MODELS_TO_TRY = ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-pro'];
     let answer = '';
+    const genAI = getGenAI();
 
-    if (process.env.GEMINI_API_KEY) {
+    if (genAI) {
       for (const modelName of MODELS_TO_TRY) {
         try {
           const model = genAI.getGenerativeModel({ model: modelName });
@@ -95,12 +246,8 @@ Provide a warm, polite, and brief response (e.g., greeting them back, saying "my
 
   const totalIndexed = indexSize();
 
-  if (totalIndexed === 0) {
-    return {
-      answer: "The job index is empty. Please run the indexer first: `node rag/indexer.js`. Once jobs are indexed, I can help you find the perfect opportunity!",
-      sources: [],
-      totalIndexed: 0
-    };
+  if (!process.env.GEMINI_API_KEY || totalIndexed === 0) {
+    return await keywordDatabaseFallback(userQuery, totalIndexed);
   }
 
   // Step 1: Embed the user's query
@@ -108,17 +255,8 @@ Provide a warm, polite, and brief response (e.g., greeting them back, saying "my
   try {
     queryEmbedding = await generateEmbedding(userQuery);
   } catch (err) {
-    console.error('[RAG] Embedding failed, returning API key notice:', err.message);
-    return {
-      answer: `🤖 **NOVARA AI**
-
-I couldn't process your request: **"${userQuery}"**.
-
-💡 *Tip: This query requires an AI model connection. Please configure a valid \`GEMINI_API_KEY\` in your backend \`.env\` file to enable semantic searches and general question-answering!*`,
-      sources: [],
-      totalIndexed,
-      queryProcessed: userQuery
-    };
+    console.error('[RAG] Embedding failed, falling back to DB keyword search:', err.message);
+    return await keywordDatabaseFallback(userQuery, totalIndexed);
   }
 
   // Step 2: Vector search — find top-K similar jobs
@@ -185,22 +323,24 @@ Please provide:
 5. Any alternatives if available
 6. A helpful next step (like "Click Apply Now on the Jobs page" or "Contact this user")`;
 
-  // Try models in order of preference
   const MODELS_TO_TRY = ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-pro'];
   let answer = '';
   let lastError = null;
+  const genAI = getGenAI();
 
-  for (const modelName of MODELS_TO_TRY) {
-    try {
-      console.log(`[RAG] Trying model: ${modelName}`);
-      const model = genAI.getGenerativeModel({ model: modelName });
-      const result = await model.generateContent(prompt);
-      answer = result.response.text();
-      console.log(`[RAG] Success with model: ${modelName}`);
-      break;
-    } catch (llmErr) {
-      console.error(`[RAG] Model ${modelName} failed:`, llmErr.message);
-      lastError = llmErr;
+  if (genAI) {
+    for (const modelName of MODELS_TO_TRY) {
+      try {
+        console.log(`[RAG] Trying model: ${modelName}`);
+        const model = genAI.getGenerativeModel({ model: modelName });
+        const result = await model.generateContent(prompt);
+        answer = result.response.text();
+        console.log(`[RAG] Success with model: ${modelName}`);
+        break;
+      } catch (llmErr) {
+        console.error(`[RAG] Model ${modelName} failed:`, llmErr.message);
+        lastError = llmErr;
+      }
     }
   }
 
@@ -210,42 +350,13 @@ Please provide:
     const bestScore = topMatches[0]?.score || 0;
 
     if (bestScore < 0.35) {
-      let fallback = `🤖 **NOVARA AI**\n\n`;
-      fallback += `I couldn't find any jobs or workers matching your query: **"${userQuery}"**.\n\n`;
-      fallback += `💡 *Tip: If you are asking a general question (e.g., platform help, account questions), please configure a valid \`GEMINI_API_KEY\` in the backend \`.env\` file. This will enable me to answer all your general questions directly!*`;
-      answer = fallback;
+      answer = formatMatchesAnswer(userQuery, [], []);
     } else {
-      const jobMatches = topMatches.filter(m => m.metadata.type === 'job');
-      const userMatches = topMatches.filter(m => m.metadata.type === 'user');
-
-      let fallback = `🔍 **Search Results for: "${userQuery}"**\n\n`;
-
-      if (jobMatches.length > 0) {
-        fallback += `**📋 Matching Jobs (${jobMatches.length} found):**\n\n`;
-        jobMatches.slice(0, 5).forEach((m, i) => {
-          const j = m.metadata;
-          fallback += `**${i + 1}. ${j.title}**\n`;
-          fallback += `📍 ${j.address}\n`;
-          fallback += `💰 ₹${j.paymentAmount} (${j.paymentMode}) · ⚡ ${j.urgency} urgency\n`;
-          fallback += `🏷️ ${j.category} · Posted by ${j.postedBy}\n`;
-          if (j.description) fallback += `📝 ${j.description}\n`;
-          fallback += `\n`;
-        });
-      }
-
-      if (userMatches.length > 0) {
-        fallback += `**👥 Matching Workers (${userMatches.length} found):**\n\n`;
-        userMatches.slice(0, 3).forEach((m, i) => {
-          const u = m.metadata;
-          fallback += `**${i + 1}. ${u.name}** (${u.role})\n`;
-          fallback += `⭐ ${u.rating} rating · ${u.availability ? '✅ Available' : '❌ Busy'}\n`;
-          if (u.skills) fallback += `🛠️ Skills: ${Array.isArray(u.skills) ? u.skills.join(', ') : u.skills}\n`;
-          fallback += `\n`;
-        });
-      }
-
-      fallback += `👉 Go to the **Jobs page** to apply or post a job!`;
-      answer = fallback;
+      answer = formatMatchesAnswer(
+        userQuery,
+        jobMatches.map((m) => m.metadata),
+        userMatches.map((m) => m.metadata)
+      );
     }
   }
 

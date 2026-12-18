@@ -16,13 +16,6 @@ export const ragChat = async (req, res) => {
       return res.status(400).json({ message: 'Query is required' });
     }
 
-    if (!process.env.GEMINI_API_KEY) {
-      return res.status(500).json({ 
-        message: 'GEMINI_API_KEY not configured. Add it to your backend .env file.',
-        answer: '⚠️ AI features require a Gemini API key. Ask the admin to configure it.'
-      });
-    }
-
     const result = await queryRAG(query.trim());
     res.status(200).json(result);
 

@@ -23,33 +23,35 @@ export const createJob = async (req, res) => {
     });
 
     // Auto-index the new job for RAG
-    try {
-      const jobWithUser = await Job.findByPk(newJob.id, {
-        include: [{ model: User, as: 'postedBy', attributes: ['name', 'rating'] }]
-      });
-      const text = jobToEmbedText(jobWithUser.toJSON());
-      const embedding = await generateEmbedding(text);
-      addItem({
-        id: newJob.id,
-        type: 'job',
-        title: newJob.title,
-        category: newJob.category,
-        address: newJob.address,
-        paymentAmount: newJob.paymentAmount,
-        paymentMode: newJob.paymentMode,
-        urgency: newJob.urgency,
-        status: newJob.status,
-        postedBy: jobWithUser.postedBy?.name || 'Unknown',
-        rating: jobWithUser.postedBy?.rating || 0,
-        description: newJob.description?.slice(0, 200),
-        lat: newJob.lat,
-        lng: newJob.lng,
-        indexedAt: new Date().toISOString()
-      }, embedding);
-      console.log(`[RAG] Auto-indexed new job: ${newJob.title}`);
-    } catch (indexError) {
-      console.error('[RAG] Failed to auto-index job:', indexError.message);
-      // Don't fail the job creation if indexing fails
+    if (process.env.GEMINI_API_KEY) {
+      try {
+        const jobWithUser = await Job.findByPk(newJob.id, {
+          include: [{ model: User, as: 'postedBy', attributes: ['name', 'rating'] }]
+        });
+        const text = jobToEmbedText(jobWithUser.toJSON());
+        const embedding = await generateEmbedding(text);
+        addItem({
+          id: newJob.id,
+          type: 'job',
+          title: newJob.title,
+          category: newJob.category,
+          address: newJob.address,
+          paymentAmount: newJob.paymentAmount,
+          paymentMode: newJob.paymentMode,
+          urgency: newJob.urgency,
+          status: newJob.status,
+          postedBy: jobWithUser.postedBy?.name || 'Unknown',
+          rating: jobWithUser.postedBy?.rating || 0,
+          description: newJob.description?.slice(0, 200),
+          lat: newJob.lat,
+          lng: newJob.lng,
+          indexedAt: new Date().toISOString()
+        }, embedding);
+        console.log(`[RAG] Auto-indexed new job: ${newJob.title}`);
+      } catch (indexError) {
+        console.error('[RAG] Failed to auto-index job:', indexError.message);
+        // Don't fail the job creation if indexing fails
+      }
     }
 
     res.status(201).json({ message: 'Job posted successfully', job: newJob });

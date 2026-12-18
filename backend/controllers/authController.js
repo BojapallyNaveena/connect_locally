@@ -8,6 +8,7 @@ import { addItem } from '../rag/vectorStore.js';
 const ALLOWED_ROLES = new Set(['student', 'worker', 'employer', 'ngo']);
 
 const indexUserForRag = async (user) => {
+  if (!process.env.GEMINI_API_KEY) return;
   try {
     const text = userToEmbedText(user.toJSON());
     const embedding = await generateEmbedding(text);

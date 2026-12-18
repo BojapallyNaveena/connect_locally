@@ -238,7 +238,7 @@ export default function HireHelp() {
             <div className="mt-8 p-4 bg-fuchsia-50 rounded-xl border border-fuchsia-100">
               <div className="flex items-center gap-2 text-fuchsia-700 font-semibold mb-1">
                 <Sparkles size={16} />
-                AI Assistant Ready
+                NOVARA AI Ready
               </div>
               <p className="text-fuchsia-600 text-sm">
                 Once logged in, use our AI assistant to find candidates with queries like "find experienced electricians nearby".

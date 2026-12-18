@@ -16,7 +16,7 @@ export default function Navbar() {
     { to: "/", label: "Home" },
     { to: "/hire-help", label: "Hire Help" },
     { to: "/find-work", label: "Find Work" },
-    { to: "/ai", label: "AI Search", icon: Sparkles, color: "text-violet-600 dark:text-violet-400" },
+    { to: "/ai", label: "NOVARA AI", icon: Sparkles, color: "text-violet-600 dark:text-violet-400" },
     { to: "/emergency", label: "Emergency", color: "text-red-500" },
     { to: "/admin", label: "Admin" },
   ];

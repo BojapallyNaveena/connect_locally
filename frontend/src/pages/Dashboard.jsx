@@ -242,12 +242,12 @@ export default function Dashboard() {
                 <div className="bg-white dark:bg-white/5 rounded-3xl border border-slate-200 dark:border-white/5 p-6 relative overflow-hidden group">
                   <div className="flex items-center gap-3 mb-6">
                     <div className="w-12 h-12 bg-linear-to-br from-violet-600 to-fuchsia-600 rounded-2xl flex items-center justify-center shadow-lg"><Sparkles size={24} className="text-white" /></div>
-                    <h3 className="font-bold dark:text-white">AI Assistant</h3>
+                    <h3 className="font-bold dark:text-white">NOVARA AI</h3>
                   </div>
                   <div className="bg-slate-50 dark:bg-white/5 rounded-2xl p-4 mb-6">
-                     <p className="text-xs text-slate-600 dark:text-slate-300">Need help finding a worker or job? Just ask me anything!</p>
+                     <p className="text-xs text-slate-600 dark:text-slate-300">Need help finding a worker or job? Ask NOVARA AI anything!</p>
                   </div>
-                  <Link to="/ai" className="flex items-center justify-center gap-3 w-full py-4 bg-linear-to-r from-violet-600 to-fuchsia-600 text-white text-sm font-bold rounded-2xl shadow-xl shadow-violet-500/20 active:scale-95 transition-all">Chat with AI</Link>
+                  <Link to="/ai" className="flex items-center justify-center gap-3 w-full py-4 bg-linear-to-r from-violet-600 to-fuchsia-600 text-white text-sm font-bold rounded-2xl shadow-xl shadow-violet-500/20 active:scale-95 transition-all">Chat with NOVARA AI</Link>
                 </div>
 
                 {/* Status Section Mini */}

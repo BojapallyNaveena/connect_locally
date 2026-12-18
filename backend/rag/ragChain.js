@@ -4,7 +4,7 @@ import { querySimilar, indexSize } from './vectorStore.js';
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 
-const SYSTEM_PROMPT = `You are a smart hyperlocal job assistant for HyperLocal Connect — a platform that connects local workers with job opportunities and helps find skilled people.
+const SYSTEM_PROMPT = `You are NOVARA AI, a smart hyperlocal job assistant for HyperLocal Connect — a platform that connects local workers with job opportunities and helps find skilled people.
 
 Your instructions are:
 1. Prioritize answering the user's query directly and accurately.
@@ -49,7 +49,7 @@ export const queryRAG = async (userQuery) => {
   const isConversational = matchesConversational && !hasSearchKeyword;
   
   if (isConversational) {
-    const prompt = `You are a friendly hyperlocal job assistant for HyperLocal Connect.
+    const prompt = `You are NOVARA AI, a friendly hyperlocal job assistant for HyperLocal Connect.
 The user said: "${userQuery}"
 Provide a warm, polite, and brief response (e.g., greeting them back, saying "my pleasure!" / "you're welcome!", explaining how you can help them find local jobs or hire workers). Do not list or reference any jobs or database results.`;
 
@@ -75,7 +75,7 @@ Provide a warm, polite, and brief response (e.g., greeting them back, saying "my
       } else if (/bye/i.test(queryClean)) {
         answer = "Goodbye! Have a great day ahead. Feel free to return whenever you need to find local help or work. 👋";
       } else if (/who/i.test(queryClean) || /name/i.test(queryClean) || /yourself/i.test(queryClean) || /about\s*you/i.test(queryClean)) {
-        answer = "I am the HyperLocal Connect AI Assistant. I'm here to help you search for jobs and find skilled workers in your local community! 🤖";
+        answer = "I am NOVARA AI, the HyperLocal Connect assistant. I'm here to help you search for jobs and find skilled workers in your local community! 🤖";
       } else if (/how\s*are\s*you/i.test(queryClean) || /how\s*is\s*it/i.test(queryClean) || /how's\s*it/i.test(queryClean) || /what\s*'s\s*up/i.test(queryClean) || /whats\s*up/i.test(queryClean) || /how\s*do\s*you\s*do/i.test(queryClean)) {
         answer = "I'm doing great, thank you for asking! 😊 I'm ready to help you find jobs or local professionals. What can I do for you today?";
       } else if (/\b(ok|okay|cool|fine|nice|great|awesome|sure|good|perfect|yes|no|yeah|yep|nope)\b/i.test(queryClean)) {
@@ -110,7 +110,7 @@ Provide a warm, polite, and brief response (e.g., greeting them back, saying "my
   } catch (err) {
     console.error('[RAG] Embedding failed, returning API key notice:', err.message);
     return {
-      answer: `🤖 **HyperLocal Assistant**
+      answer: `🤖 **NOVARA AI**
 
 I couldn't process your request: **"${userQuery}"**.
 
@@ -210,7 +210,7 @@ Please provide:
     const bestScore = topMatches[0]?.score || 0;
 
     if (bestScore < 0.35) {
-      let fallback = `🤖 **HyperLocal Assistant**\n\n`;
+      let fallback = `🤖 **NOVARA AI**\n\n`;
       fallback += `I couldn't find any jobs or workers matching your query: **"${userQuery}"**.\n\n`;
       fallback += `💡 *Tip: If you are asking a general question (e.g., platform help, account questions), please configure a valid \`GEMINI_API_KEY\` in the backend \`.env\` file. This will enable me to answer all your general questions directly!*`;
       answer = fallback;

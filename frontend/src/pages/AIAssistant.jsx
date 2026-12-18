@@ -38,7 +38,7 @@ export default function AIAssistant() {
   const [messages, setMessages] = useState([
     {
       role: 'ai',
-      content: "Hi! 👋 I'm your HyperLocal AI Assistant.\n\nI can search through all available jobs and workers using semantic AI — just describe what you're looking for in plain language!",
+      content: "Hi! 👋 I'm NOVARA AI, your HyperLocal assistant.\n\nI can search through all available jobs and workers using semantic AI — just describe what you're looking for in plain language!",
       sources: [],
       isIntro: true
     }
@@ -67,7 +67,7 @@ export default function AIAssistant() {
 
     const token = localStorage.getItem('token');
     if (!token) {
-      setMessages(prev => [...prev, { role: 'ai', content: '🔐 Please **log in** first to use the AI Assistant.', sources: [] }]);
+      setMessages(prev => [...prev, { role: 'ai', content: '🔐 Please **log in** first to use NOVARA AI.', sources: [] }]);
       return;
     }
 
@@ -79,7 +79,7 @@ export default function AIAssistant() {
       const res = await axios.post(`${API_URL}/api/rag/chat`, { query }, { headers: { Authorization: `Bearer ${token}` } });
       setMessages(prev => [...prev, { role: 'ai', content: res.data.answer, sources: res.data.sources || [] }]);
     } catch (err) {
-      setMessages(prev => [...prev, { role: 'ai', content: '🤖 Demo Mode: Semantic search requires a Gemini API key. Try asking about "delivery" or "tutor" to see example matches.', sources: [] }]);
+      setMessages(prev => [...prev, { role: 'ai', content: '🤖 NOVARA AI (Demo Mode): Semantic search requires a Gemini API key. Try asking about "delivery" or "tutor" to see example matches.', sources: [] }]);
     } finally {
       setLoading(false);
     }
@@ -97,8 +97,8 @@ export default function AIAssistant() {
                 <Sparkles size={20} className="text-white" />
               </div>
               <div>
-                <h1 className="text-lg font-bold">AI Assistant</h1>
-                <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Powered by Gemini AI</p>
+                <h1 className="text-lg font-bold">NOVARA AI</h1>
+                <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">HyperLocal Smart Assistant</p>
               </div>
             </div>
           </div>
@@ -146,7 +146,7 @@ export default function AIAssistant() {
               </div>
               <div className="bg-white dark:bg-white/5 p-4 rounded-2xl flex items-center gap-3">
                 <Loader size={14} className="animate-spin text-violet-500" />
-                <span className="text-xs font-bold text-slate-500">AI is thinking...</span>
+                <span className="text-xs font-bold text-slate-500">NOVARA AI is thinking...</span>
               </div>
             </div>
           )}
@@ -168,7 +168,7 @@ export default function AIAssistant() {
             <input 
               type="text" value={input} onChange={e => setInput(e.target.value)}
               className="w-full pl-6 pr-16 py-4 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/5 rounded-2xl outline-none focus:border-violet-500 transition-all text-sm"
-              placeholder="Describe what you need..."
+              placeholder="Ask NOVARA AI what you need..."
             />
             <button type="submit" className="absolute right-2 top-2 p-2.5 bg-violet-600 text-white rounded-xl shadow-lg shadow-violet-600/20 active:scale-95">
               <Send size={18} />

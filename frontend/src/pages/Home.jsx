@@ -88,7 +88,7 @@ export default function Home() {
           <div className="flex flex-col sm:flex-row gap-4 justify-center mb-16">
             <Link to="/ai" className="group px-8 py-4 bg-linear-to-r from-violet-600 to-fuchsia-600 text-white rounded-full font-bold text-lg hover:shadow-xl hover:shadow-violet-600/30 hover:scale-105 transition-all duration-300 flex items-center justify-center gap-2">
               <Sparkles size={20} />
-              Try AI Assistant
+              Try NOVARA AI
               <ArrowRight size={18} className="group-hover:translate-x-1 transition-transform" />
             </Link>
             <Link to="/register" className="px-8 py-4 bg-white/10 backdrop-blur-sm text-white rounded-full font-bold text-lg hover:bg-white/20 transition-all border border-white/20">

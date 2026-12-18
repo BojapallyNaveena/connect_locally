@@ -69,27 +69,43 @@ export default function Jobs() {
   };
 
   const startVerification = async () => {
+    const cleanAadhar = aadharNum.replace(/\D/g, '');
+    if (verifyType === 'aadhar' && cleanAadhar.length !== 12) {
+      alert('Please enter a valid 12-digit Aadhaar number.');
+      return;
+    }
     setVerifying(true);
     try {
       const token = localStorage.getItem('token');
-      await axios.post(`${API_URL}/api/auth/send-otp`, { type: verifyType }, { 
-        headers: { Authorization: `Bearer ${token}` } 
-      });
+      const res = await axios.post(
+        `${API_URL}/api/auth/send-otp`,
+        { type: verifyType, aadharNumber: cleanAadhar, phoneNumber: applyData.phoneNumber },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      alert(res.data.message || '6-digit OTP sent to your registered email.');
       setVerifyStep(2);
     } catch (err) {
-      alert("Failed to send OTP");
+      alert(err.response?.data?.message || 'Failed to send OTP');
     } finally {
       setVerifying(false);
     }
   };
 
   const confirmVerification = async () => {
+    const cleanOtp = otp.replace(/\D/g, '');
+    if (cleanOtp.length !== 6) {
+      alert('Please enter the 6-digit OTP sent to your email.');
+      return;
+    }
     setVerifying(true);
     try {
       const token = localStorage.getItem('token');
-      await axios.post(`${API_URL}/api/auth/verify-otp`, { otp, type: verifyType }, { 
-        headers: { Authorization: `Bearer ${token}` } 
-      });
+      const cleanAadhar = aadharNum.replace(/\D/g, '');
+      await axios.post(
+        `${API_URL}/api/auth/verify-otp`,
+        { otp: cleanOtp, type: verifyType, aadharNumber: cleanAadhar, phoneNumber: applyData.phoneNumber },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
       alert(`${verifyType.toUpperCase()} Verified!`);
       setShowVerifyModal(false);
       setVerifyStep(1);
@@ -97,7 +113,7 @@ export default function Jobs() {
       // After verification, reopen the apply modal
       setShowApplyModal(true);
     } catch (err) {
-      alert("Invalid OTP. Use 123456 for demo.");
+      alert(err.response?.data?.message || 'Invalid or expired OTP.');
     } finally {
       setVerifying(false);
     }
@@ -163,25 +179,25 @@ export default function Jobs() {
                 <div className="p-4 bg-blue-50 dark:bg-blue-500/10 rounded-2xl border border-blue-100 dark:border-blue-500/20">
                   <p className="text-[10px] text-blue-700 dark:text-blue-300 font-bold leading-relaxed uppercase tracking-widest">
                     {verifyType === 'aadhar' 
-                      ? "Enter your 12-digit Aadhaar number to proceed."
-                      : `We will send a 6-digit verification code to your ${verifyType}.`}
+                      ? "Enter your 12-digit Aadhaar number. A 6-digit OTP will be sent to your registered email."
+                      : `A 6-digit verification code for ${verifyType} verification will be sent to your registered email.`}
                   </p>
                 </div>
                 {verifyType === 'aadhar' && (
                   <input 
-                    type="text" placeholder="XXXX XXXX XXXX" maxLength={12} value={aadharNum} onChange={e => setAadharNum(e.target.value)}
+                    type="text" inputMode="numeric" placeholder="XXXX XXXX XXXX" maxLength={12} value={aadharNum} onChange={e => setAadharNum(e.target.value.replace(/\D/g, '').slice(0, 12))}
                     className="w-full p-4 bg-slate-50 dark:bg-white/5 border-none rounded-2xl outline-none focus:ring-2 focus:ring-violet-500 text-lg font-bold tracking-widest text-center dark:text-white"
                   />
                 )}
                 <button onClick={startVerification} disabled={verifying} className="w-full py-4 bg-violet-600 text-white rounded-2xl font-black shadow-xl shadow-violet-600/20 active:scale-95 transition-all uppercase tracking-widest text-[10px]">
-                  {verifying ? 'Sending OTP...' : 'Get OTP'}
+                  {verifying ? 'Sending OTP...' : 'Send OTP to Email'}
                 </button>
               </div>
             ) : (
               <div className="space-y-6">
-                <p className="text-center text-[10px] font-black text-slate-400 uppercase tracking-widest">Enter the OTP sent to your {verifyType}</p>
+                <p className="text-center text-[10px] font-black text-slate-400 uppercase tracking-widest">Enter the 6-digit OTP sent to your email</p>
                 <input 
-                  type="text" placeholder="000000" maxLength={6} value={otp} onChange={e => setOtp(e.target.value)}
+                  type="text" inputMode="numeric" placeholder="000000" maxLength={6} value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   className="w-full p-4 bg-slate-50 dark:bg-white/5 border-none rounded-2xl outline-none focus:ring-2 focus:ring-violet-500 text-2xl font-black tracking-[1em] text-center dark:text-white"
                 />
                 <button onClick={confirmVerification} disabled={verifying} className="w-full py-4 bg-emerald-600 text-white rounded-2xl font-black shadow-xl shadow-emerald-600/20 active:scale-95 transition-all uppercase tracking-widest text-[10px]">

@@ -199,7 +199,7 @@ export default function Profile() {
               ) : (
                 <div className="space-y-6">
                   <p className="text-center text-sm font-bold text-slate-500">
-                    Enter the 6-digit OTP sent to {verifyType === 'phone' ? 'your phone' : user?.email}
+                    Enter the 6-digit OTP sent to {user?.email}
                   </p>
                   <input 
                     type="text" inputMode="numeric" placeholder="000000" maxLength={6} value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}

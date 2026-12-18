@@ -487,18 +487,23 @@ export const getPublicProfile = async (req, res) => {
 
 export const sendOTP = async (req, res) => {
   try {
-    const { type, aadharNumber } = req.body;
+    const { type, aadharNumber, phoneNumber } = req.body;
     const user = await User.findByPk(req.user.id);
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    if (type === 'aadhar' || type === 'email') {
+    if (type === 'aadhar' || type === 'email' || type === 'phone') {
       if (type === 'aadhar') {
         const cleanAadhar = aadharNumber?.toString().replace(/\s+/g, '');
         if (!cleanAadhar || !/^\d{12}$/.test(cleanAadhar)) {
           return res.status(400).json({ message: 'Please enter a valid 12-digit Aadhaar number' });
         }
+      }
+
+      if (type === 'phone' && phoneNumber && !user.phoneNumber) {
+        user.phoneNumber = phoneNumber.toString().trim();
+        await user.save();
       }
 
       const supabaseClient = createSupabaseClient();
@@ -524,11 +529,7 @@ export const sendOTP = async (req, res) => {
       });
     }
 
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    user.otp = otp;
-    await user.save();
-    console.log(`[VERIFICATION] OTP for ${user.name}: ${otp}`);
-    return res.status(200).json({ message: 'OTP sent successfully' });
+    return res.status(400).json({ message: 'Unsupported verification type' });
   } catch (err) {
     console.error('Send OTP error:', err);
     return res.status(500).json({ message: 'Server error while sending OTP' });
@@ -537,14 +538,14 @@ export const sendOTP = async (req, res) => {
 
 export const verifyOTP = async (req, res) => {
   try {
-    const { type, aadharNumber } = req.body;
+    const { type, aadharNumber, phoneNumber } = req.body;
     const otp = req.body.otp?.toString().trim();
     const user = await User.findByPk(req.user.id);
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    if (type === 'aadhar' || type === 'email') {
+    if (type === 'aadhar' || type === 'email' || type === 'phone') {
       if (!otp || !/^\d{6}$/.test(otp)) {
         return res.status(400).json({
           message: 'Please enter the 6-digit OTP sent to your email.',
@@ -574,26 +575,25 @@ export const verifyOTP = async (req, res) => {
           user.aadharNumber = cleanAadhar;
         }
         user.isAadharVerified = true;
+      } else if (type === 'phone') {
+        if (phoneNumber && !user.phoneNumber) {
+          user.phoneNumber = phoneNumber.toString().trim();
+        }
+        user.isPhoneVerified = true;
       } else {
         user.isEmailVerified = true;
       }
       user.otp = null;
       await user.save();
 
+      const label = type === 'aadhar' ? 'Aadhaar' : type === 'phone' ? 'Phone' : 'Email';
       return res.status(200).json({
-        message: `${type === 'aadhar' ? 'Aadhaar' : 'Email'} verified successfully`,
+        message: `${label} verified successfully`,
         user: formatAuthUser(user)
       });
     }
 
-    if (user.otp && user.otp === otp) {
-      if (type === 'phone') user.isPhoneVerified = true;
-      user.otp = null;
-      await user.save();
-      return res.status(200).json({ message: 'Verified successfully' });
-    }
-
-    return res.status(400).json({ message: 'Invalid OTP' });
+    return res.status(400).json({ message: 'Unsupported verification type' });
   } catch (err) {
     console.error('Verify OTP error:', err);
     return res.status(500).json({ message: 'Server error during OTP verification' });
